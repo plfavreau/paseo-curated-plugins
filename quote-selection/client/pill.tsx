@@ -24,7 +24,7 @@ export function installPills(client: PluginClientContext, notebook: Notebook, wo
         pills.delete(agentId);
         continue;
       }
-      const label = notesLabel(count);
+      const label = notebook.isQueued(agentId) ? `${notesLabel(count)} · queued` : notesLabel(count);
       if (pill) {
         pill.update({ label, title: label });
         continue;
@@ -68,6 +68,10 @@ function NotesPanel({
     (listener) => notebook.subscribe(listener),
     () => notebook.get(agentId),
   );
+  const queued = useSyncExternalStore(
+    (listener) => notebook.subscribe(listener),
+    () => notebook.isQueued(agentId),
+  );
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { colors } = theme;
@@ -103,6 +107,7 @@ function NotesPanel({
       ghostText: { color: colors.foregroundMuted, fontSize: 14 },
       primary: { paddingHorizontal: 16, paddingVertical: 7, borderRadius: 8, backgroundColor: colors.accent },
       primaryText: { color: colors.accentForeground, fontSize: 14, fontWeight: "500" as const },
+      hint: { color: colors.foregroundMuted, fontSize: 12, paddingHorizontal: 14, paddingTop: 6 },
       error: { color: colors.statusDanger, fontSize: 12, paddingHorizontal: 14 },
       empty: { color: colors.foregroundMuted, fontSize: 13, padding: 14 },
     }),
@@ -115,7 +120,7 @@ function NotesPanel({
     setSending(true);
     setError(null);
     try {
-      await notebook.sendNow(agentId);
+      await notebook.send(agentId, { force: queued });
       close();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not send");
@@ -152,6 +157,7 @@ function NotesPanel({
           </View>
         ))}
       </ScrollView>
+      {queued ? <Text style={styles.hint}>Queued: sends when the agent finishes its turn.</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <View style={styles.footer}>
         <Pressable
@@ -165,7 +171,7 @@ function NotesPanel({
           <Text style={styles.ghostText}>Clear all</Text>
         </Pressable>
         <Pressable accessibilityRole="button" style={styles.primary} disabled={sending} onPress={sendNow}>
-          <Text style={styles.primaryText}>{sending ? "Sending…" : "Send now"}</Text>
+          <Text style={styles.primaryText}>{sending ? "Sending…" : queued ? "Steer now" : "Send now"}</Text>
         </Pressable>
       </View>
     </View>

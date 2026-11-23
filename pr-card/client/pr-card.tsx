@@ -77,7 +77,7 @@ const MERGE_LABEL: Record<string, string> = {
   DRAFT: "Draft",
 };
 
-export function PrCardItem({ theme, layout, item }: PluginTimelineItemProps<PrCardData>) {
+export function PrCardItem({ theme, layout, item, agentId }: PluginTimelineItemProps<PrCardData>) {
   const { subcommand, ref, status, command, output, exitCode } = item.data;
   const [expanded, setExpanded] = useState(subcommand === "create");
   const [showPassed, setShowPassed] = useState(false);
@@ -88,10 +88,11 @@ export function PrCardItem({ theme, layout, item }: PluginTimelineItemProps<PrCa
 
   // `gh pr create` has no PR to show until it prints the URL.
   const waitingForCreate = subcommand === "create" && ref.number === undefined;
-  const queryKey = ["pr-card", prKey(ref)];
+  const statusInput = { ...ref, agentId };
+  const queryKey = ["pr-card", prKey(statusInput)];
   const query = useQuery({
     queryKey,
-    queryFn: () => loadStatus(ref),
+    queryFn: () => loadStatus(statusInput),
     enabled: !waitingForCreate,
     staleTime: 5_000,
     retry: 1,

@@ -50,6 +50,24 @@ export function excerpt(text: string, max: number): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
+export type SendBehavior = "interrupt" | "steer" | "queue";
+
+/**
+ * The app's "While the agent is working" setting. Plugins get no API for it, but on web the app
+ * keeps its settings in this window's localStorage. Anything unreadable falls back to the app's
+ * own default, steer.
+ */
+export function readSendBehavior(): SendBehavior {
+  try {
+    const raw = (globalThis as { localStorage?: { getItem(key: string): string | null } }).localStorage?.getItem("@paseo:app-settings");
+    const value = raw ? (JSON.parse(raw) as { sendBehavior?: unknown }).sendBehavior : undefined;
+    if (value === "interrupt" || value === "steer" || value === "queue") return value;
+  } catch {
+    // Fall through to the default.
+  }
+  return "steer";
+}
+
 let counter = 0;
 function newId(): string {
   counter += 1;
@@ -65,6 +83,8 @@ export class Notebook {
   private byAgent = new Map<string, readonly Note[]>();
   private writing = new Map<string, number>();
   private listeners = new Set<() => void>();
+  /** Agents whose notes wait for the running turn to end, with the call that stops waiting. */
+  private waiting = new Map<string, () => void>();
 
   constructor(private readonly paseo: PluginPaseoApi) {}
 
@@ -121,18 +141,77 @@ export class Notebook {
   }
 
   clear(agentId: string): void {
+    this.unqueue(agentId);
     this.write(agentId, []);
   }
 
-  /** Sends every note to the agent now, as its own message. */
-  async sendNow(agentId: string): Promise<void> {
+  isQueued(agentId: string): boolean {
+    return this.waiting.has(agentId);
+  }
+
+  /**
+   * Sends every note to the agent as its own message, the way the app sends one typed in the
+   * composer: with "queue" set and the agent mid-turn, the notes wait for the turn to end (unless a
+   * permission is pending, where the app interrupts too); otherwise they steer or interrupt it.
+   * `force` sends at once, steering, even while queued.
+   */
+  async send(agentId: string, options: { force?: boolean } = {}): Promise<"sent" | "queued"> {
+    const agent = this.paseo.agents.ref(agentId);
+    const behavior = options.force ? "steer" : readSendBehavior();
+    if (behavior === "queue") {
+      const snapshot = (await agent.refresh())?.agent;
+      if (snapshot?.status === "running" && !snapshot.pendingPermissions?.length) {
+        this.queue(agentId);
+        return "queued";
+      }
+    }
+    this.unqueue(agentId);
+    await this.deliver(agentId, behavior === "interrupt" ? "interrupt" : "steer");
+    return "sent";
+  }
+
+  private async deliver(agentId: string, activeTurnBehavior: "interrupt" | "steer"): Promise<void> {
     const notes = this.get(agentId);
     if (notes.length === 0) return;
-    await this.paseo.agents.ref(agentId).send(formatNotes(notes));
+    await this.paseo.agents.ref(agentId).send(formatNotes(notes), { activeTurnBehavior });
     this.remove(
       agentId,
       notes.map((note) => note.id),
     );
+  }
+
+  private queue(agentId: string): void {
+    if (this.waiting.has(agentId)) return;
+    const agent = this.paseo.agents.ref(agentId);
+    let done = false;
+    const release = () => {
+      if (done) return;
+      done = true;
+      unsubscribe();
+      if (this.waiting.get(agentId) === release) this.waiting.delete(agentId);
+      this.notify();
+    };
+    const flushIfIdle = (status: string | undefined) => {
+      if (done || !status || status === "running" || status === "initializing") return;
+      release();
+      this.deliver(agentId, "steer").catch((error: unknown) =>
+        console.error("[quote-selection] could not send queued annotations", error),
+      );
+    };
+    const unsubscribe = agent.subscribe((update) => {
+      if (update.kind === "upsert") flushIfIdle(update.agent.status);
+    });
+    this.waiting.set(agentId, release);
+    this.notify();
+    // The turn may have ended between the status check and the subscription.
+    agent
+      .refresh()
+      .then((result) => flushIfIdle(result?.agent.status))
+      .catch(() => {});
+  }
+
+  private unqueue(agentId: string): void {
+    this.waiting.get(agentId)?.();
   }
 
   private write(agentId: string, notes: readonly Note[]): void {

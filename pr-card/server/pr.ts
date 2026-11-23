@@ -1,9 +1,12 @@
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PrCheck, PrStatus, prStatusRpc, rerunFailedRpc } from "../shared/pr";
 import { prKey } from "../shared/pr";
 
+type PaseoApi = PluginHandlerContext["paseo"];
 type StatusInput = RpcInput<typeof prStatusRpc>;
 type StatusOutput = RpcOutput<typeof prStatusRpc>;
 type RerunInput = RpcInput<typeof rerunFailedRpc>;
@@ -63,7 +66,50 @@ async function usableCwd(cwd: string | undefined): Promise<string | undefined> {
 /** Branch selectors and bare numbers are resolved once; a PR never changes repository or number. */
 const resolved = new Map<string, { owner: string; repo: string; number: number }>();
 
-async function resolveRef(input: StatusInput): Promise<{ owner: string; repo: string; number: number } | string> {
+/** An agent's directory never changes, so it is read from the daemon once. */
+const agentDirs = new Map<string, string | null>();
+
+async function agentDir(paseo: PaseoApi | undefined, agentId: string | undefined): Promise<string | undefined> {
+  if (!paseo || !agentId) return undefined;
+  if (!agentDirs.has(agentId)) {
+    try {
+      const result = await paseo.agents.ref(agentId).refresh();
+      agentDirs.set(agentId, result?.agent.cwd ?? null);
+    } catch (err) {
+      console.log(`[pr-card] could not read the directory of agent ${agentId}: ${err instanceof Error ? err.message : err}`);
+      return undefined;
+    }
+  }
+  return agentDirs.get(agentId) ?? undefined;
+}
+
+/**
+ * Where to run `gh pr view`, most trusted first: the shell call's own directory, then the agent's
+ * directory joined with a relative `cd`. Without a `cd`, a repository linked in the output beats the
+ * agent's directory, because a persistent shell may have moved since the agent started.
+ */
+async function lookupPlace(
+  input: StatusInput,
+  paseo: PaseoApi | undefined,
+): Promise<{ cwd?: string; owner?: string; repo?: string } | undefined> {
+  const own = await usableCwd(input.cwd);
+  if (own) return { cwd: own, owner: input.owner, repo: input.repo };
+  if (input.owner && input.repo) return { owner: input.owner, repo: input.repo };
+  const base = await agentDir(paseo, input.agentId);
+  if (base && input.relativeCwd) {
+    const moved = await usableCwd(join(base, input.relativeCwd));
+    if (moved) return { cwd: moved };
+  }
+  const [owner, repo] = input.repoHint?.split("/") ?? [];
+  if (owner && repo) return { owner, repo };
+  const fallback = await usableCwd(base);
+  return fallback ? { cwd: fallback } : undefined;
+}
+
+async function resolveRef(
+  input: StatusInput,
+  paseo?: PaseoApi,
+): Promise<{ owner: string; repo: string; number: number } | string> {
   if (input.owner && input.repo && input.number !== undefined) {
     return { owner: input.owner, repo: input.repo, number: input.number };
   }
@@ -71,13 +117,13 @@ async function resolveRef(input: StatusInput): Promise<{ owner: string; repo: st
   const cached = resolved.get(key);
   if (cached) return cached;
 
-  const cwd = await usableCwd(input.cwd);
-  if (!cwd && !(input.owner && input.repo)) return "No repository to look the pull request up in.";
+  const place = await lookupPlace(input, paseo);
+  if (!place) return "No repository to look the pull request up in.";
   const args = ["pr", "view"];
   if (input.selector) args.push(input.selector);
-  if (input.owner && input.repo) args.push("-R", `${input.owner}/${input.repo}`);
+  if (place.owner && place.repo) args.push("-R", `${place.owner}/${place.repo}`);
   args.push("--json", "url");
-  const result = await gh(args, cwd);
+  const result = await gh(args, place.cwd);
   if (result.code !== 0) return lastLine(result.stderr);
   const match = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(result.stdout);
   if (!match) return "gh did not return a pull request URL.";
@@ -158,10 +204,10 @@ function latestPerCheck(checks: PrCheck[]): PrCheck[] {
   return [...byKey.values()];
 }
 
-export async function loadStatus(input: StatusInput): Promise<StatusOutput> {
+export async function loadStatus(input: StatusInput, paseo?: PaseoApi): Promise<StatusOutput> {
   let ref: Awaited<ReturnType<typeof resolveRef>>;
   try {
-    ref = await resolveRef(input);
+    ref = await resolveRef(input, paseo);
   } catch (err) {
     return { pr: null, error: err instanceof Error ? err.message : String(err) };
   }

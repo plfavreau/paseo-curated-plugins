@@ -29,6 +29,8 @@ const VALUE_FLAGS = new Set([
 ]);
 
 const PR_URL = /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
+/** Links `gh pr` prints that belong to the PR's own repository (checks, runs, commits). */
+const REPO_URL = /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:pull|actions|commit|runs)\//;
 
 export type PrRef = {
   owner?: string;
@@ -37,6 +39,10 @@ export type PrRef = {
   /** A branch name or number, resolved by `gh pr view` in `cwd` when owner/repo/number are not all known. */
   selector?: string;
   cwd?: string;
+  /** A relative `cd` target that could not be resolved because the shell call reported no directory. */
+  relativeCwd?: string;
+  /** `owner/repo` of a github.com link in the output, the last resort when no directory is known. */
+  repoHint?: string;
 };
 
 export interface PrMention {
@@ -77,11 +83,20 @@ export function findPrMention(command: string, cwd: string | undefined, output: 
   // Only the first line that runs gh matters; heredoc bodies on later lines often quote other PR URLs.
   const lines = command.split("\n");
   let effectiveCwd = cwd;
+  let relativeCwd: string | undefined;
   for (const line of lines) {
     const ghIndex = line.search(/(^|[\s;&|(])gh\s+pr\s+/);
     const cdMatch = /(?:^|[;&|]\s*)cd\s+("[^"]+"|'[^']+'|\S+)\s*(?:&&|;)/.exec(line);
     if (cdMatch && (ghIndex === -1 || cdMatch.index < ghIndex)) {
-      effectiveCwd = joinPath(effectiveCwd, cdMatch[1]!.replace(/^["']|["']$/g, "")) ?? effectiveCwd;
+      const target = cdMatch[1]!.replace(/^["']|["']$/g, "");
+      const joined = joinPath(effectiveCwd, target);
+      if (joined) {
+        effectiveCwd = joined;
+        relativeCwd = undefined;
+      } else if (!effectiveCwd && !target.startsWith("~") && !target.includes("$")) {
+        // No base directory yet: keep the path so the daemon can join it onto the agent's directory.
+        relativeCwd = relativeCwd ? `${relativeCwd}/${target}` : target;
+      }
     }
     if (ghIndex === -1) continue;
 
@@ -90,7 +105,7 @@ export function findPrMention(command: string, cwd: string | undefined, output: 
     const sub = tokens[prAt + 1] as PrSubcommand | undefined;
     if (!sub || !SUBCOMMANDS.includes(sub)) continue;
 
-    const ref: PrRef = effectiveCwd ? { cwd: effectiveCwd } : {};
+    const ref: PrRef = effectiveCwd ? { cwd: effectiveCwd } : relativeCwd ? { relativeCwd } : {};
     for (let i = prAt + 2; i < tokens.length; i++) {
       const token = tokens[i]!;
       if (token === "&&" || token === "||" || token === "|" || token === ";" || token.startsWith(">")) break;
@@ -118,6 +133,10 @@ export function findPrMention(command: string, cwd: string | undefined, output: 
       const url = PR_URL.exec(output);
       if (url) Object.assign(ref, { owner: url[1], repo: url[2], number: Number(url[3]) });
     }
+    if (!ref.owner && output) {
+      const link = REPO_URL.exec(output);
+      if (link) ref.repoHint = `${link[1]}/${link[2]}`;
+    }
     if (ref.number !== undefined && ref.selector === undefined && !ref.owner) ref.selector = String(ref.number);
     return { subcommand: sub, ref };
   }
@@ -130,6 +149,8 @@ export const prRefSchema = z.object({
   number: z.number().int().optional(),
   selector: z.string().optional(),
   cwd: z.string().optional(),
+  relativeCwd: z.string().optional(),
+  repoHint: z.string().optional(),
 });
 
 export const prCardSchema = z.object({
@@ -181,7 +202,8 @@ export type PrStatus = z.output<typeof prStatusSchema>;
 
 export const prStatusRpc = defineRpc({
   name: "pr-card.status",
-  input: prRefSchema,
+  /** `agentId` lets the daemon fall back to the agent's directory when the shell call reported none. */
+  input: prRefSchema.extend({ agentId: z.string().optional() }),
   output: z.object({ pr: prStatusSchema.nullable(), error: z.string().nullable() }),
 });
 
@@ -191,9 +213,10 @@ export const rerunFailedRpc = defineRpc({
   output: z.object({ rerun: z.number(), error: z.string().nullable() }),
 });
 
-export function prKey(ref: PrRef): string {
+export function prKey(ref: PrRef & { agentId?: string }): string {
   if (ref.owner && ref.repo && ref.number !== undefined) return `${ref.owner}/${ref.repo}#${ref.number}`;
-  return `${ref.cwd ?? ""}|${ref.owner ?? ""}/${ref.repo ?? ""}|${ref.selector ?? ""}`;
+  const where = ref.cwd ?? `${ref.agentId ?? ""}:${ref.relativeCwd ?? ""}`;
+  return `${where}|${ref.owner ?? ""}/${ref.repo ?? ""}|${ref.repoHint ?? ""}|${ref.selector ?? ""}`;
 }
 
 const FAILING = new Set(["failure", "cancelled", "timed_out", "action_required", "error", "startup_failure"]);

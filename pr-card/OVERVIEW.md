@@ -10,4 +10,4 @@ The footer opens the PR, copies its link, refreshes, and can re-run the failed w
 
 ## Setup
 
-Requires the GitHub CLI (`gh`) on the daemon machine, logged in with access to the repositories. A PR given only by number or branch is looked up with `gh pr view` in the command's working directory.
+Requires the GitHub CLI (`gh`) on the daemon machine, logged in with access to the repositories. A PR given only by number or branch is looked up with `gh pr view` in the command's working directory. When the shell call reports none, the card uses the agent's directory (joined with any relative `cd` in the command), or the repository linked in the command's output.

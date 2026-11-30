@@ -54,6 +54,9 @@ Several Claude subscriptions, with usage per account and conversations spread ac
 
 <img src="docs/screenshots/ai-accounts.png" width="320" alt="ai-accounts">
 
+### [`agy-usage`](./agy-usage)
+Antigravity CLI quota (weekly and five-hour limits, per model group) in Paseo's usage views, shown only for Antigravity agents. Needs `agy`.
+
 ### [`pin-notes`](./pin-notes)
 Pin notes and links to a conversation, shown as pills above the composer.
 

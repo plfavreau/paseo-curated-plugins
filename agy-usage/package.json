@@ -1,0 +1,21 @@
+{
+  "name": "agy-usage",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "^0.18.2",
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3",
+    "zod": "^4.6.7"
+  },
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "icon.svg",
+    "index.server.ts",
+    "server"
+  ]
+}

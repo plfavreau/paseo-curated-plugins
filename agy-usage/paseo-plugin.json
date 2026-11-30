@@ -1,0 +1,6 @@
+{
+  "id": "agy-usage",
+  "requirements": {
+    "paseo": ">=0.18.0"
+  }
+}

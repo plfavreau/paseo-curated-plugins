@@ -39,7 +39,7 @@ export interface StoredAccount {
 }
 
 export interface AutoSwitchSettings {
-  /** Move a conversation to the best other account when its account hits its plan limit. */
+  /** Move a conversation to the best other account when its account hits its plan limit or its login is refused. */
   onLimit: boolean;
   /** After moving a Claude Code conversation, tell it to carry on with the interrupted task. */
   continueAfter: boolean;
@@ -51,7 +51,9 @@ export interface Failover {
   owner: string;
   fromAccountId: string;
   toAccountId: string;
-  limitedUntil: string;
+  /** Absent on records written before signed-out logins could move a conversation. */
+  reason?: "limit" | "signed-out";
+  limitedUntil: string | null;
   at: string;
   announced?: boolean;
 }
@@ -359,19 +361,33 @@ export async function failOver(provider: AccountProvider, keys: OwnerKeys, limit
   return withStore((store) => {
     const limited = store.accounts.find((account) => account.id === limitedId);
     if (limited) limited.limitedUntil = limitedUntil;
-    if (!{ ...DEFAULT_AUTO_SWITCH, ...store.autoSwitch }.onLimit) return undefined;
-    const candidates = store.accounts.filter((account) => account.provider === provider && account.id !== limitedId && !account.needsReauth);
-    const best = recommendAccount(candidates.map(toRecommendationAccount));
-    const target = candidates.find((account) => account.id === best?.id);
-    if (!target) return undefined;
-    const chain = ownerChain(keys);
-    const pinnedToLimited = chain.filter((owner) => store.assignments[assignmentKey(provider, owner)] === limitedId || store.assignments[owner] === limitedId);
-    const owners = pinnedToLimited.length ? pinnedToLimited : chain.slice(0, 1);
-    const at = new Date().toISOString();
-    for (const owner of owners) store.assignments[assignmentKey(provider, owner)] = target.id;
-    store.failovers = [...(store.failovers ?? []), ...owners.map((owner) => ({ owner, fromAccountId: limitedId, toAccountId: target.id, limitedUntil, at }))].slice(-MAX_FAILOVERS_KEPT);
-    return target;
+    return moveOwners(store, provider, keys, limitedId, { reason: "limit", limitedUntil });
   });
+}
+
+/**
+ * Re-pins the owner chain from a login the vendor refused to renew to the best usable account, so the
+ * conversation carries on instead of failing on every turn until someone signs in again. Returns that
+ * account, or undefined when auto-switch is off or no other account is usable.
+ */
+export async function replaceSignedOut(provider: AccountProvider, keys: OwnerKeys, signedOutId: string): Promise<StoredAccount | undefined> {
+  requireManagedProvider(provider);
+  return withStore((store) => moveOwners(store, provider, keys, signedOutId, { reason: "signed-out", limitedUntil: null }));
+}
+
+function moveOwners(store: Store, provider: AccountProvider, keys: OwnerKeys, fromId: string, why: Pick<Failover, "reason" | "limitedUntil">): StoredAccount | undefined {
+  if (!{ ...DEFAULT_AUTO_SWITCH, ...store.autoSwitch }.onLimit) return undefined;
+  const candidates = store.accounts.filter((account) => account.provider === provider && account.id !== fromId && !account.needsReauth);
+  const best = recommendAccount(candidates.map(toRecommendationAccount));
+  const target = candidates.find((account) => account.id === best?.id);
+  if (!target) return undefined;
+  const chain = ownerChain(keys);
+  const pinnedToFrom = chain.filter((owner) => store.assignments[assignmentKey(provider, owner)] === fromId || store.assignments[owner] === fromId);
+  const owners = pinnedToFrom.length ? pinnedToFrom : chain.slice(0, 1);
+  const at = new Date().toISOString();
+  for (const owner of owners) store.assignments[assignmentKey(provider, owner)] = target.id;
+  store.failovers = [...(store.failovers ?? []), ...owners.map((owner) => ({ owner, fromAccountId: fromId, toAccountId: target.id, ...why, at }))].slice(-MAX_FAILOVERS_KEPT);
+  return target;
 }
 
 async function pinAccount(provider: AccountProvider, owner: string, accountId: string): Promise<StoredAccount | undefined> {
@@ -591,15 +607,29 @@ export async function forceRefreshAccount(provider: AccountProvider, keys?: Owne
 
 export async function ensureFreshAccount(provider: AccountProvider, keys?: OwnerKeys): Promise<StoredAccount | undefined> {
   requireManagedProvider(provider);
-  const current = await selectedAccount(provider, keys);
-  if (!current || current.expires > Date.now() + REFRESH_MARGIN_MS) return current;
-  const account = await withStore(async (store) => {
-    const account = resolveAccount(store, provider, keys);
+  let account = await renewIfDue(await selectedAccount(provider, keys));
+  // Each pass marks one more login signed out or ends on a usable one, so this stops by itself.
+  for (const tried = new Set<string>(); account && isSignedOut(account) && !tried.has(account.id); ) {
+    tried.add(account.id);
+    const replacement = await replaceSignedOut(provider, keys, account.id);
+    if (!replacement) break;
+    account = await renewIfDue(replacement);
+  }
+  return usableOrThrow(account);
+}
+
+async function renewIfDue(selected: StoredAccount | undefined): Promise<StoredAccount | undefined> {
+  if (!selected || selected.expires > Date.now() + REFRESH_MARGIN_MS) return selected;
+  return withStore(async (store) => {
+    const account = store.accounts.find((candidate) => candidate.id === selected.id);
     if (!account || account.expires > Date.now() + REFRESH_MARGIN_MS) return account;
     await refreshCredentials(account);
     return account;
   });
-  return usableOrThrow(account);
+}
+
+function isSignedOut(account: StoredAccount): boolean {
+  return Boolean(account.needsReauth) && account.expires <= Date.now() + USABLE_MARGIN_MS;
 }
 
 export async function refreshUsage(accountId: string): Promise<void> {

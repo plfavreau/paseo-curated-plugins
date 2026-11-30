@@ -88,7 +88,7 @@ export const switchAccountRpc = defineRpc({
 
 export const SWITCH_NOTE_KIND = "account-switch";
 export const SWITCH_NOTE_VERSION = 1;
-export const switchNoteSchema = z.object({ from: z.string().nullable(), to: z.string(), liftsAt: z.string().nullable(), at: z.string() });
+export const switchNoteSchema = z.object({ from: z.string().nullable(), to: z.string(), liftsAt: z.string().nullable(), at: z.string(), reason: z.enum(["limit", "signed-out"]).optional() });
 export type SwitchNote = z.infer<typeof switchNoteSchema>;
 
 const autoSwitchSchema = z.object({ onLimit: z.boolean(), continueAfter: z.boolean() });

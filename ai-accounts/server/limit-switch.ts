@@ -74,7 +74,7 @@ async function announceFailovers(event: TurnEnded, context: PluginHookContext): 
     const mine = (store.failovers ?? []).filter((failover) => !failover.announced && owners.has(failover.owner));
     for (const failover of mine) failover.announced = true;
     const email = (id: string) => store.accounts.find((account) => account.id === id)?.email ?? null;
-    return mine.map((failover) => ({ from: email(failover.fromAccountId), to: email(failover.toAccountId) ?? "another account", liftsAt: failover.limitedUntil, at: failover.at }));
+    return mine.map((failover) => ({ from: email(failover.fromAccountId), to: email(failover.toAccountId) ?? "another account", liftsAt: failover.limitedUntil, at: failover.at, reason: failover.reason }));
   });
   for (const data of pending) await note(context, event.agent.id, data);
 }

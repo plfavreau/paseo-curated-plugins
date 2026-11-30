@@ -14,10 +14,12 @@ function liftsLabel(liftsAt: string | null): string {
 }
 
 export function SwitchNoteView({ item, theme }: PluginTimelineItemProps<SwitchNote>) {
-  const { from, to, liftsAt } = item.data;
+  const { from, to, liftsAt, reason } = item.data;
+  const previous = from ?? "the previous account";
+  const why = reason === "signed-out" ? `Claude refused the login of ${previous}, sign it in again in AI accounts` : `${previous} hit its usage limit${liftsLabel(liftsAt)}`;
   return (
     <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, paddingVertical: 4 }}>
-      {`↪ Switched to ${to}: ${from ?? "the previous account"} hit its usage limit${liftsLabel(liftsAt)}.`}
+      {`↪ Switched to ${to}: ${why}.`}
     </Text>
   );
 }
@@ -49,7 +51,7 @@ export function AutoSwitchSettings({ theme, dense }: { theme: Theme; dense?: boo
       <Group theme={theme} dense={dense}>
         <Row
           theme={theme}
-          title="Switch when an account hits its limit"
+          title="Switch when an account hits its limit or is signed out"
           detail="Moves the conversation to the Claude account with the most room. OpenCode retries the refused request there without a restart."
           value={value.onLimit}
           onChange={(onLimit) => update.mutate({ onLimit })}

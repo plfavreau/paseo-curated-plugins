@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Plugin, PluginInput } from "@opencode-ai/plugin";
-import { ensureFreshAccount, failOver, forceRefreshAccount, readStore, resolveAccount, type AccountProvider } from "./server/account-store";
+import { ensureFreshAccount, failOver, forceRefreshAccount, readStore, replaceSignedOut, resolveAccount, type AccountProvider } from "./server/account-store";
 
 const SESSION_HEADER = "x-paseo-opencode-session";
 const MAX_ANCESTRY_DEPTH = 8;
@@ -104,7 +104,10 @@ export function wrapAuthPlugin(plugin: Plugin, provider: AccountProvider): Plugi
             // `expires` claims (server-side revocation, a plan change, clock skew). Force a real
             // refresh and retry exactly once -- `providerFetch` re-reads auth via `getAuth` on
             // every call, so it will pick up the new credentials automatically.
-            await forceRefreshAccount(provider, await ownerChain(input.client, input.directory));
+            const chain = await ownerChain(input.client, input.directory);
+            const refreshed = await forceRefreshAccount(provider, chain);
+            // The vendor refused the renewal too: retry on another account rather than the dead login.
+            if (refreshed?.needsReauth) await replaceSignedOut(provider, chain, refreshed.id);
             response = await providerFetch(sanitizedInput, sanitizedInit);
           }
           // Each retry goes out on the next account, so the turn carries on instead of failing.

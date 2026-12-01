@@ -1,0 +1,8 @@
+{
+  "id": "dia-tab-link",
+  "name": "Dia tab link",
+  "description": "Links that bring an existing Dia tab to the front, without opening a new tab",
+  "requirements": {
+    "paseo": ">=0.16.0"
+  }
+}

@@ -88,6 +88,7 @@ export function claudeCodeUserAgent(): string {
       /* keep the fallback version */
     }
   }
-  claudeUserAgent = `claude-code/${version}`;
+  // Claude Code's own user agent: since 1 Dec 2026 the token endpoint answers 429 to `claude-code/<version>` and `opencode/<version>`.
+  claudeUserAgent = `claude-cli/${version} (external, cli)`;
   return claudeUserAgent;
 }

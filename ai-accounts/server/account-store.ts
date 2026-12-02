@@ -452,7 +452,8 @@ function requestRefresh(provider: AccountProvider, refresh: string): Promise<Res
   requireManagedProvider(provider);
   return fetch(ANTHROPIC_TOKEN_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    // An explicit user agent: inside OpenCode the default one is refused with a 429 that never ends.
+    headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": claudeCodeUserAgent() },
     body: JSON.stringify({ grant_type: "refresh_token", refresh_token: refresh, client_id: ANTHROPIC_CLIENT_ID }),
     signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
   });

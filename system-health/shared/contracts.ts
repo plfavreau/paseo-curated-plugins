@@ -36,10 +36,23 @@ const metric = z.object({
   detail: z.string(),
 });
 
+const stats = z.object({ cpu: metric, ram: metric, disk: metric });
+export type Stats = z.infer<typeof stats>;
+
 export const statsRpc = defineRpc({
   name: "system.stats",
   input: z.object({}),
-  output: z.object({ cpu: metric, ram: metric, disk: metric }),
+  output: stats,
+});
+
+export const metricKey = z.enum(["cpu", "ram", "disk"]);
+export type MetricKey = z.infer<typeof metricKey>;
+
+/** Re-reads one metric on demand (the refresh button of a row). */
+export const metricRpc = defineRpc({
+  name: "system.metric",
+  input: z.object({ metric: metricKey }),
+  output: metric,
 });
 
 /** A sidebar entry: one workspace, titled and grouped like the Paseo sidebar. */

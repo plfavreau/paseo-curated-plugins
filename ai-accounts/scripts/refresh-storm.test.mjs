@@ -35,6 +35,8 @@ const vendor = Bun.serve({
     if (pathname === "/v1/oauth/token") {
       tokenCalls += 1;
       await Bun.sleep(100);
+      // Since 1 Dec 2026 the vendor answers 429 to renewals from OpenCode's or an unknown user agent.
+      if (!request.headers.get("user-agent")?.startsWith("claude-cli/")) return new Response("rate limited", { status: 429 });
       return tokenResponse(await request.json());
     }
     if (pathname === "/api/oauth/usage") return Response.json({});

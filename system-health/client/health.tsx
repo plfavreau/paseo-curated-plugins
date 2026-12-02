@@ -1,9 +1,20 @@
 import type { PluginPopoverProps, PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { cleanRpc, levelFor, preferences, sessionsRpc, statsRpc, type Level, type Session } from "../shared/contracts";
+import {
+  cleanRpc,
+  levelFor,
+  metricRpc,
+  preferences,
+  sessionsRpc,
+  statsRpc,
+  type Level,
+  type MetricKey,
+  type Session,
+  type Stats,
+} from "../shared/contracts";
 
 type Theme = PluginScreenProps["theme"];
 
@@ -16,9 +27,41 @@ const METRICS = [
   { key: "disk", label: "DISK" },
 ] as const;
 
+const STATS_KEY = ["system-health", "stats"] as const;
+
 export function useStats() {
   const getStats = useRpc(statsRpc);
-  return useQuery({ queryKey: ["system-health", "stats"], queryFn: () => getStats({}), refetchInterval: 15_000, staleTime: 10_000 });
+  return useQuery({ queryKey: STATS_KEY, queryFn: () => getStats({}), refetchInterval: 15_000, staleTime: 10_000 });
+}
+
+/** Re-reads one metric and patches it into the shared stats, so the sidebar pills update too. */
+function useRefreshMetric(key: MetricKey) {
+  const getMetric = useRpc(metricRpc);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => getMetric({ metric: key }),
+    onSuccess: (value) => queryClient.setQueryData<Stats>(STATS_KEY, (old) => (old ? { ...old, [key]: value } : old)),
+  });
+}
+
+function RefreshButton({ theme, metric, label }: { theme: Theme; metric: MetricKey; label: string }) {
+  const refresh = useRefreshMetric(metric);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Refresh ${label}`}
+      disabled={refresh.isPending}
+      onPress={() => refresh.mutate()}
+      hitSlop={6}
+      style={{ width: 18, height: 18, alignItems: "center", justifyContent: "center" }}
+    >
+      {refresh.isPending ? (
+        <ActivityIndicator size="small" color={theme.colors.foregroundMuted} style={{ transform: [{ scale: 0.6 }] }} />
+      ) : (
+        <Text style={{ color: refresh.isError ? HUE.red : theme.colors.foregroundMuted, fontSize: 14, lineHeight: 16 }}>↻</Text>
+      )}
+    </Pressable>
+  );
 }
 
 export function useSessions(enabled = true) {
@@ -140,11 +183,14 @@ export function HealthPopover({ theme, host, close, openScreen }: PluginPopoverP
           const m = stats.data[key];
           return (
             <View key={key} style={{ gap: 6 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>
                   {label} <Text style={{ color: HUE[levelFor(m.percent)], fontWeight: "600" }}>{m.percent}%</Text>
                 </Text>
-                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{m.detail}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{m.detail}</Text>
+                  <RefreshButton theme={theme} metric={key} label={label} />
+                </View>
               </View>
               <Bar theme={theme} percent={m.percent} />
             </View>

@@ -1,6 +1,6 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { readStats } from "./server/stats";
-import { cleanRpc, DEFAULT_PROMPT, preferences, sessionsRpc, statsRpc, type Session } from "./shared/contracts";
+import { readMetric, readStats } from "./server/stats";
+import { cleanRpc, DEFAULT_PROMPT, metricRpc, preferences, sessionsRpc, statsRpc, type Session } from "./shared/contracts";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -72,6 +72,8 @@ export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(preferences);
 
   server.handle(statsRpc, () => readStats());
+
+  server.handle(metricRpc, ({ metric }) => readMetric(metric));
 
   server.handle(sessionsRpc, async (_input, { paseo }) => ({ sessions: await listSessions(paseo) }));
 

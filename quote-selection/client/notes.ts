@@ -1,4 +1,5 @@
 import type { PluginPaseoApi } from "@getpaseo/plugin/client";
+import { dropImages, getImages, putImages, toBase64, type ImageBlob } from "./images";
 
 /** A comment on a passage of a chat, waiting to go out with the agent's next message. */
 export interface Note {
@@ -9,6 +10,8 @@ export interface Note {
   /** The transcript row the passage sits in, to highlight it; null when unknown. */
   messageId: string | null;
   role: "user" | "assistant" | null;
+  /** How many images were pasted into the comment; the comment refers to them as [Image #1]… */
+  images?: number;
 }
 
 /** The badge blue, shared by the chat badges and the pill panel so a number reads the same in both. */
@@ -27,17 +30,47 @@ function readNotes(metadata: unknown): Note[] {
   );
 }
 
-export function formatNotes(notes: readonly Note[]): string {
+export const IMAGE_TOKEN = /\[Image #(\d+)\]/g;
+
+/**
+ * The notes as message text. Each comment numbers its own images from 1; in the message they are
+ * numbered in the order they are attached, after the `firstImage - 1` images the message already
+ * has, so "[Image #N]" means the Nth image of the message, as when an image is pasted in the composer.
+ */
+export function formatNotes(notes: readonly Note[], firstImage = 1): string {
+  let base = firstImage - 1;
   return notes
     .map((note) => {
+      const count = note.images ?? 0;
+      const offset = base;
+      base += count;
       const from = note.role ? ` from="${note.role}"` : "";
       const lines = [`<chat-selection${from}>`, `  text: ${JSON.stringify(note.quote.trim())}`];
-      const comment = note.comment.trim();
+      const referenced = new Set<number>();
+      const comment = note.comment.trim().replace(IMAGE_TOKEN, (token, n: string) => {
+        const index = Number(n);
+        if (index < 1 || index > count) return token;
+        referenced.add(index);
+        return `[Image #${offset + index}]`;
+      });
       if (comment) lines.push(`  feedback: ${comment.replace(/\n/g, "\n  ")}`);
+      const loose = Array.from({ length: count }, (_, i) => i + 1).filter((index) => !referenced.has(index));
+      if (loose.length) lines.push(`  images: ${loose.map((index) => `[Image #${offset + index}]`).join(" ")}`);
       lines.push("</chat-selection>");
       return lines.join("\n");
     })
     .join("\n\n");
+}
+
+export function imageCount(notes: readonly Note[]): number {
+  return notes.reduce((total, note) => total + (note.images ?? 0), 0);
+}
+
+/** The images of the notes, in the order formatNotes numbers them. */
+export async function imagesOf(notes: readonly Note[]): Promise<ImageBlob[]> {
+  const all: ImageBlob[] = [];
+  for (const note of notes) if (note.images) all.push(...(await getImages(note.id)).slice(0, note.images));
+  return all;
 }
 
 export function notesLabel(count: number): string {
@@ -85,6 +118,12 @@ export class Notebook {
   private listeners = new Set<() => void>();
   /** Agents whose notes wait for the running turn to end, with the call that stops waiting. */
   private waiting = new Map<string, () => void>();
+  /**
+   * Sends the notes through the agent's composer, set by the web client, so the message goes out
+   * the way a typed one does: queued, steering or interrupting per the app's setting, and shown as
+   * such. Resolves false when there is no composer to use.
+   */
+  composer: ((agentId: string) => Promise<boolean>) | null = null;
 
   constructor(private readonly paseo: PluginPaseoApi) {}
 
@@ -119,21 +158,35 @@ export class Notebook {
     if (this.byAgent.delete(agentId)) this.notify();
   }
 
-  add(agentId: string, note: Omit<Note, "id">): Note {
-    const created = { ...note, id: newId() };
+  add(agentId: string, note: Omit<Note, "id" | "images">, images: readonly ImageBlob[] = []): Note {
+    const created: Note = { ...note, id: newId() };
+    if (images.length) {
+      created.images = images.length;
+      putImages(created.id, images);
+    }
     this.write(agentId, [...this.get(agentId), created]);
     return created;
   }
 
-  update(agentId: string, id: string, comment: string): void {
+  update(agentId: string, id: string, comment: string, images?: readonly ImageBlob[]): void {
+    if (images) putImages(id, images);
     this.write(
       agentId,
-      this.get(agentId).map((note) => (note.id === id ? { ...note, comment } : note)),
+      this.get(agentId).map((note) => {
+        if (note.id !== id) return note;
+        const next: Note = { ...note, comment };
+        if (images) {
+          if (images.length) next.images = images.length;
+          else delete next.images;
+        }
+        return next;
+      }),
     );
   }
 
   remove(agentId: string, ids: readonly string[]): void {
     const drop = new Set(ids);
+    dropImages(ids);
     this.write(
       agentId,
       this.get(agentId).filter((note) => !drop.has(note.id)),
@@ -142,6 +195,7 @@ export class Notebook {
 
   clear(agentId: string): void {
     this.unqueue(agentId);
+    dropImages(this.get(agentId).map((note) => note.id));
     this.write(agentId, []);
   }
 
@@ -156,6 +210,10 @@ export class Notebook {
    * `force` sends at once, steering, even while queued.
    */
   async send(agentId: string, options: { force?: boolean } = {}): Promise<"sent" | "queued"> {
+    if (this.composer && (await this.composer(agentId))) {
+      this.unqueue(agentId);
+      return "sent";
+    }
     const agent = this.paseo.agents.ref(agentId);
     const behavior = options.force ? "steer" : readSendBehavior();
     if (behavior === "queue") {
@@ -173,7 +231,12 @@ export class Notebook {
   private async deliver(agentId: string, activeTurnBehavior: "interrupt" | "steer"): Promise<void> {
     const notes = this.get(agentId);
     if (notes.length === 0) return;
-    await this.paseo.agents.ref(agentId).send(formatNotes(notes), { activeTurnBehavior });
+    const images = await Promise.all(
+      (await imagesOf(notes)).map(async (image) => ({ data: await toBase64(image), mimeType: image.type || "image/png" })),
+    );
+    await this.paseo.agents
+      .ref(agentId)
+      .send(formatNotes(notes), images.length ? { activeTurnBehavior, images } : { activeTurnBehavior });
     this.remove(
       agentId,
       notes.map((note) => note.id),

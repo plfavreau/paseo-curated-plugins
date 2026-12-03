@@ -1,4 +1,5 @@
-import { BADGE_BLUE } from "../notes";
+import type { ImageBlob } from "../images";
+import { BADGE_BLUE, IMAGE_TOKEN } from "../notes";
 import { isDarkPage, web, type Dom } from "./dom";
 
 const COMMENT_ICON =
@@ -36,6 +37,18 @@ const STYLE = `
   background: transparent; color: var(--fg); font-size: 14px; line-height: 20px;
 }
 .qs .card textarea::placeholder { color: var(--muted); }
+.qs .card .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+.qs .card .thumbs:empty { display: none; }
+.qs .card .thumb { position: relative; width: 52px; height: 52px; border-radius: 7px; overflow: hidden; border: 1px solid var(--border); }
+.qs .card .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.qs .card .thumb span {
+  position: absolute; left: 3px; bottom: 3px; padding: 0 4px; border-radius: 4px; font-size: 10px; line-height: 14px;
+  background: rgba(0,0,0,0.6); color: #fff;
+}
+.qs .card .thumb button {
+  position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; padding: 0; border-radius: 8px;
+  background: rgba(0,0,0,0.6); color: #fff; font-size: 12px; line-height: 16px;
+}
 .qs .card .actions { display: flex; align-items: center; gap: 6px; }
 .qs .card .hint { flex: 1; font-size: 11px; color: var(--muted); }
 .qs .card button { border: 0; border-radius: 7px; padding: 5px 11px; font-size: 12px; font-weight: 500; cursor: pointer; }
@@ -57,7 +70,9 @@ export interface CardRequest {
   /** Where to anchor the card: below this rectangle, or above it when there is no room. */
   rect: Dom;
   editing: boolean;
-  submit(comment: string): void;
+  /** The images already in the comment, numbered [Image #1]… in this order. */
+  images: readonly ImageBlob[];
+  submit(comment: string, images: ImageBlob[]): void;
   remove?(): void;
   /** The card closed, by any path. */
   closed(): void;
@@ -88,7 +103,8 @@ export function createUi(handlers: { comment(): void; copy(): void }) {
     </div>
     <div class="card">
       <div class="quote"></div>
-      <textarea rows="3" placeholder="Comment on this passage…"></textarea>
+      <textarea rows="3" placeholder="Comment on this passage… (paste images too)"></textarea>
+      <div class="thumbs"></div>
       <div class="actions">
         <span class="hint">Enter to save · Esc to cancel</span>
         <button class="delete" type="button">Delete</button>
@@ -103,8 +119,60 @@ export function createUi(handlers: { comment(): void; copy(): void }) {
   const field = card.querySelector("textarea");
   const deleteButton = card.querySelector(".delete");
   const saveButton = card.querySelector(".save");
+  const thumbs = card.querySelector(".thumbs");
   const badgeLayer = root.querySelector(".badges");
   let request: CardRequest | null = null;
+  let images: { blob: ImageBlob; url: string }[] = [];
+
+  const setImages = (next: { blob: ImageBlob; url: string }[]) => {
+    for (const old of images) if (!next.includes(old)) web.URL.revokeObjectURL(old.url);
+    images = next;
+    thumbs.replaceChildren(
+      ...images.map((image, index) => {
+        const thumb = web.document.createElement("div");
+        thumb.className = "thumb";
+        const img = web.document.createElement("img");
+        img.src = image.url;
+        const label = web.document.createElement("span");
+        label.textContent = `#${index + 1}`;
+        const remove = web.document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "×";
+        remove.title = "Remove image";
+        remove.addEventListener("mousedown", (event: Dom) => event.preventDefault());
+        remove.addEventListener("click", () => removeImage(index + 1));
+        thumb.append(img, label, remove);
+        return thumb;
+      }),
+    );
+  };
+
+  /** Drops image n and its reference, and renumbers the references after it. */
+  const removeImage = (n: number) => {
+    field.value = field.value
+      .replace(new RegExp(` ?\\[Image #${n}\\]`, "g"), "")
+      .replace(IMAGE_TOKEN, (token: string, k: string) => (Number(k) > n ? `[Image #${Number(k) - 1}]` : token));
+    setImages(images.filter((_, index) => index !== n - 1));
+    field.focus({ preventScroll: true });
+  };
+
+  // Pasted images join the comment, referenced at the caret the way the composer references them.
+  field.addEventListener("paste", (event: Dom) => {
+    const files = Array.from((event.clipboardData?.items ?? []) as ArrayLike<Dom>)
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (files.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const first = images.length + 1;
+    setImages([...images, ...files.map((blob: ImageBlob) => ({ blob, url: web.URL.createObjectURL(blob) }))]);
+    const tokens = files.map((_: unknown, i: number) => `[Image #${first + i}]`).join(" ");
+    const at = field.selectionStart ?? field.value.length;
+    const head = field.value.slice(0, at);
+    const lead = head && !/\s$/.test(head) ? " " : "";
+    field.setRangeText(`${lead}${tokens} `, at, field.selectionEnd ?? at, "end");
+  });
 
   // Clicks in the plugin's UI must not clear the chat selection under it.
   toolbar.addEventListener("mousedown", (event: Dom) => event.preventDefault());
@@ -119,14 +187,16 @@ export function createUi(handlers: { comment(): void; copy(): void }) {
     const current = request;
     request = null;
     card.removeAttribute("data-open");
+    setImages([]);
     current.closed();
   };
   const submit = () => {
     if (!request) return;
     const current = request;
     const comment = field.value.trim();
+    const blobs = images.map((image) => image.blob);
     closeCard();
-    current.submit(comment);
+    current.submit(comment, blobs);
   };
   field.addEventListener("keydown", (event: Dom) => {
     event.stopPropagation();
@@ -149,7 +219,7 @@ export function createUi(handlers: { comment(): void; copy(): void }) {
   // comment is dropped.
   const onOutside = (event: Dom) => {
     if (!request || host.contains(event.target)) return;
-    if (field.value.trim() || request.editing) submit();
+    if (field.value.trim() || images.length || request.editing) submit();
     else closeCard();
   };
   web.document.addEventListener("mousedown", onOutside, true);
@@ -186,6 +256,7 @@ export function createUi(handlers: { comment(): void; copy(): void }) {
       card.style.setProperty("--border", dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.1)");
       quote.textContent = next.quote.replace(/\s+/g, " ");
       field.value = next.comment;
+      setImages(next.images.map((blob) => ({ blob, url: web.URL.createObjectURL(blob) })));
       deleteButton.hidden = !next.editing;
       saveButton.textContent = next.editing ? "Save" : "Add";
       card.setAttribute("data-open", "");

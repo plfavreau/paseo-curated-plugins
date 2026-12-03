@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
-import { formatNotes, type Note, type Notebook } from "./notes";
+import { getImages, type ImageBlob } from "./images";
+import { formatNotes, imageCount, imagesOf, type Note, type Notebook } from "./notes";
 import {
   COMPOSER,
   COMPOSER_ROOT,
@@ -37,9 +38,17 @@ interface Runtime {
   owner: Claim | null;
   notebooks: Set<Notebook>;
   redraw: (() => void) | null;
+  /** Sends an agent's notes through its composer; set by the instance that drives the page. */
+  sendThroughComposer: ((agentId: string) => Promise<boolean>) | null;
 }
 const holder = globalThis as { __quoteSelectionRuntime?: Runtime };
-const runtime = (holder.__quoteSelectionRuntime ??= { queue: [], owner: null, notebooks: new Set(), redraw: null });
+const runtime = (holder.__quoteSelectionRuntime ??= {
+  queue: [],
+  owner: null,
+  notebooks: new Set(),
+  redraw: null,
+  sendThroughComposer: null,
+});
 
 function notebookFor(agentId: string | null): Notebook | null {
   if (!agentId) return null;
@@ -50,10 +59,12 @@ function notebookFor(agentId: string | null): Notebook | null {
 export function installWeb(notebook: Notebook): () => void {
   if (Platform.OS !== "web") return () => {};
   runtime.notebooks.add(notebook);
+  notebook.composer = (agentId) => runtime.sendThroughComposer?.(agentId) ?? Promise.resolve(false);
   const unsubscribe = notebook.subscribe(() => runtime.redraw?.());
   const release = claimPage(mount);
   return () => {
     unsubscribe();
+    notebook.composer = null;
     runtime.notebooks.delete(notebook);
     release();
     runtime.redraw?.();
@@ -77,6 +88,60 @@ function claimPage(start: () => () => void): () => void {
     runtime.owner = null;
     promote();
   };
+}
+
+const IMAGE_PILL = '[data-testid="composer-image-attachment-pill"]';
+
+// The labels the app gives its send button, by what it does while the agent works (English UI).
+const SEND_LABELS = ["Send message", "Queue message", "Send and steer", "Send and interrupt"];
+
+/** The composer's send button: found by its label, else its last button. */
+function sendButtonOf(root: Dom): Dom {
+  const buttons = Array.from(root.querySelectorAll("button, [role=button]") as ArrayLike<Dom>);
+  const labelled = buttons.find((button) => SEND_LABELS.includes(button.getAttribute("aria-label") ?? ""));
+  return labelled ?? root.querySelectorAll("button")[root.querySelectorAll("button").length - 1] ?? null;
+}
+
+function isDisabled(button: Dom): boolean {
+  return !!button.disabled || button.getAttribute("aria-disabled") === "true";
+}
+
+function attachedImages(root: Dom): number {
+  return root.querySelectorAll(IMAGE_PILL).length;
+}
+
+/**
+ * Attaches images the way pasting them does, through the composer's own paste handler. The
+ * minitap-theme plugin also listens to composer pastes, to write "[Image #N]" where the caret is;
+ * the plugin writes those itself, in each comment, so the paste is hidden from it: it only
+ * handles events whose target is a textarea.
+ */
+function pasteImages(input: Dom, images: readonly ImageBlob[]): void {
+  const data = new web.DataTransfer();
+  images.forEach((image, index) => {
+    const type = image.type || "image/png";
+    const name = image.name || `annotation-${index + 1}.${type.split("/")[1] ?? "png"}`;
+    data.items.add(image instanceof web.File ? image : new web.File([image], name, { type }));
+  });
+  const event = new web.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+  Object.defineProperty(input, "tagName", { value: "QS-COMPOSER", configurable: true });
+  try {
+    input.dispatchEvent(event);
+  } finally {
+    delete input.tagName;
+  }
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => web.setTimeout(resolve, ms));
+}
+
+async function until(check: () => boolean, timeout: number): Promise<boolean> {
+  for (let waited = 0; waited < timeout; waited += 40) {
+    if (check()) return true;
+    await wait(40);
+  }
+  return check();
 }
 
 /** The composer of the pane a chat element sits in: the nearest one sharing an ancestor with it. */
@@ -152,7 +217,7 @@ function mount(): () => void {
           label: String(index + 1),
           left,
           top,
-          open: (rect) => openEdit(notebook, agentId, note, range, rect),
+          open: (rect) => void openEdit(notebook, agentId, note, range, rect),
         });
       });
     }
@@ -188,27 +253,29 @@ function mount(): () => void {
       comment: "",
       rect,
       editing: false,
-      submit(comment) {
-        notebook.add(passage.agentId, {
-          quote: passage.quote,
-          comment,
-          messageId: passage.messageId,
-          role: passage.role,
-        });
+      images: [],
+      submit(comment, images) {
+        notebook.add(
+          passage.agentId,
+          { quote: passage.quote, comment, messageId: passage.messageId, role: passage.role },
+          images,
+        );
         composerNear(passage.transcript)?.focus({ preventScroll: true });
       },
       closed: () => setDraft(null),
     });
   }
 
-  function openEdit(notebook: Notebook, agentId: string, note: Note, range: Dom, rect: Dom) {
+  async function openEdit(notebook: Notebook, agentId: string, note: Note, range: Dom, rect: Dom) {
+    const images: ImageBlob[] = note.images ? (await getImages(note.id)).slice(0, note.images) : [];
     setDraft(range);
     ui.openCard({
       quote: note.quote,
       comment: note.comment,
       rect,
       editing: true,
-      submit: (comment) => notebook.update(agentId, note.id, comment),
+      images,
+      submit: (comment, next) => notebook.update(agentId, note.id, comment, next),
       remove: () => notebook.remove(agentId, [note.id]),
       closed: () => setDraft(null),
     });
@@ -246,33 +313,42 @@ function mount(): () => void {
         return openNewComment();
       }
     }
-    if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.isComposing) {
+    if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.isComposing && !sending) {
       const target = elementOf(event.target);
-      if (target?.matches(COMPOSER)) attachToMessage(target);
+      if (target?.matches(COMPOSER)) attachToMessage(target, event);
     }
   };
   /** The send button is the composer's last button. */
   const onClick = (event: Dom) => {
-    const button = elementOf(event.target)?.closest("button");
+    if (sending) return;
+    const button = elementOf(event.target)?.closest("button, [role=button]");
     const root = button?.closest(COMPOSER_ROOT);
-    if (!button || !root || button.disabled) return;
-    const buttons = root.querySelectorAll("button");
-    if (buttons[buttons.length - 1] !== button) return;
+    if (!button || !root || isDisabled(button) || sendButtonOf(root) !== button) return;
     const input = root.querySelector(COMPOSER);
-    if (input?.value.trim()) attachToMessage(input);
+    if (input?.value.trim()) attachToMessage(input, event);
   };
 
   // There is no hook before a message is sent, so this runs ahead of the composer's own handler:
   // the notes are appended to the text the composer is about to send. A moment later an emptied
   // composer means the message went out with them; otherwise Enter did something else (a newline,
   // an autocomplete pick) and the notes are taken back out.
-  function attachToMessage(input: Dom) {
+  function attachToMessage(input: Dom, event: Dom) {
     if (input.readOnly || input.disabled || input.value.trimStart().startsWith("/")) return;
     const agentId = agentIdOf(input);
     const notebook = notebookFor(agentId);
     if (!agentId || !notebook) return;
     const notes = notebook.get(agentId);
     if (notes.length === 0) return;
+    // Images cannot be attached before the composer's own handler runs: hold the send, attach them,
+    // then send again.
+    if (imageCount(notes) > 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      void sendWithNotes(input, agentId, notebook).catch((error: unknown) =>
+        console.error("[quote-selection] could not send annotations", error),
+      );
+      return;
+    }
     const current: string = input.value;
     const gap = !current.trim() ? "" : current.endsWith("\n\n") ? "" : current.endsWith("\n") ? "\n" : "\n\n";
     const block = gap + formatNotes(notes);
@@ -287,6 +363,64 @@ function mount(): () => void {
         );
     }, 0);
   }
+
+  /** True while the plugin presses send itself, so its own key and click handlers stand aside. */
+  let sending = false;
+
+  /**
+   * Adds the notes to what the composer holds, their images as the composer's own attachments, and
+   * presses send, so the message goes out (or is queued) and shows exactly like a typed one.
+   * Resolves false, with the composer as it was, when the message did not go out.
+   */
+  async function sendWithNotes(input: Dom, agentId: string, notebook: Notebook): Promise<boolean> {
+    const root = input.closest(COMPOSER_ROOT);
+    const notes = notebook.get(agentId);
+    if (!root || notes.length === 0 || input.readOnly || input.disabled) return false;
+    if (input.value.trimStart().startsWith("/")) return false;
+    const before = attachedImages(root);
+    const images = await imagesOf(notes);
+    if (images.length) {
+      pasteImages(input, images);
+      if (!(await until(() => attachedImages(root) >= before + images.length, 5000))) return false;
+    }
+    const current: string = input.value;
+    const gap = !current.trim() ? "" : current.endsWith("\n\n") ? "" : current.endsWith("\n") ? "\n" : "\n\n";
+    const block = gap + formatNotes(notes, before + 1);
+    insertAt(input, current.length, block);
+    // Let the composer take the new text in, which enables its send button.
+    await until(() => {
+      const button = sendButtonOf(root);
+      return !!button && !isDisabled(button);
+    }, 1000);
+    const button = sendButtonOf(root);
+    if (button && !isDisabled(button)) {
+      sending = true;
+      try {
+        button.click();
+      } finally {
+        sending = false;
+      }
+    }
+    await wait(0);
+    const at = input.value.lastIndexOf(block);
+    if (at >= 0) {
+      deleteRange(input, at, at + block.length);
+      return false;
+    }
+    notebook.remove(
+      agentId,
+      notes.map((note) => note.id),
+    );
+    return true;
+  }
+
+  runtime.sendThroughComposer = async (agentId) => {
+    const input = (Array.from(web.document.querySelectorAll(COMPOSER) as ArrayLike<Dom>)).find(
+      (candidate) => isVisible(candidate) && agentIdOf(candidate) === agentId,
+    );
+    const notebook = notebookFor(agentId);
+    return !!input && !!notebook && sendWithNotes(input, agentId, notebook);
+  };
 
   const onScroll = () => {
     ui.hideToolbar();
@@ -315,6 +449,7 @@ function mount(): () => void {
     web.removeEventListener("resize", scheduleRedraw);
     if (frame) web.cancelAnimationFrame(frame);
     if (runtime.redraw === scheduleRedraw) runtime.redraw = null;
+    runtime.sendThroughComposer = null;
     highlights?.delete(HIGHLIGHT);
     highlights?.delete(DRAFT_HIGHLIGHT);
     ui.dispose();

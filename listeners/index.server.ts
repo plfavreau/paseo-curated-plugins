@@ -1,5 +1,5 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { mailTools } from "./server/mail-tools";
+import { listenMailInstructions, mailTools } from "./server/mail-tools";
 import { MailListeners, mailDrafts } from "./server/mail";
 import { actOnProvided, cli, type Draft, provided, registered, schedules, stopRegistered } from "./server/sources";
 import { actRpc, type Listener, listRpc } from "./shared/contracts";
@@ -67,7 +67,14 @@ export default function contribute(server: PluginServerContext) {
   });
 
   mail.start();
-  server.addHook("agent.open.before", async ({ request }) => ({ ...request, tools: [...(request.tools ?? []), ...mailTools(mail)] }));
+  // OpenCode's native Paseo tools leave out plugin tools, so its agents get the same thing as a command.
+  server.addHook("agent.open.before", async ({ request }) => ({
+    ...request,
+    tools: [...(request.tools ?? []), ...mailTools(mail)],
+    ...(request.provider === "opencode"
+      ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), listenMailInstructions()] }
+      : {}),
+  }));
 
   return () => mail.stop();
 }

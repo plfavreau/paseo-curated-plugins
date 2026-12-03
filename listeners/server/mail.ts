@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { type FSWatcher, watch as watchFs } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -18,6 +19,7 @@ import {
   searchLink,
   senderOfWatch,
 } from "../shared/mail";
+import { LISTEN_MAIL_CLI } from "./listen-mail-cli";
 import { cli, cliEnv, readJsonDir, type Draft } from "./sources";
 
 /** One entry per Google account this machine listens to. Without the file: the account `gws` is signed in to, polled. */
@@ -105,6 +107,19 @@ async function saveWatch(watch: MailWatch): Promise<void> {
 
 const removeWatch = (id: string) => unlink(join(watchDir(), `${id}.json`)).catch(() => {});
 
+const requestDir = () => join(watchDir(), "requests");
+export const listenMailCli = () => join(watchDir(), "..", "bin", "listen-mail");
+
+const requestSchema = z.object({
+  agentId: z.string(),
+  from: z.string().nullish(),
+  query: z.string().nullish(),
+  account: z.string().nullish(),
+  label: z.string().nullish(),
+  once: z.boolean().default(false),
+  hours: z.number().positive().max(24 * 30).default(24 * 7),
+});
+
 /** Runs one Pub/Sub listener per account that has watches, and stops it when the last watch goes. */
 export class MailListeners {
   private events = new Map<string, ChildProcess>();
@@ -113,9 +128,11 @@ export class MailListeners {
   private checking = new Map<string, Promise<void>>();
   private pending = new Map<string, NodeJS.Timeout>();
   private timer: NodeJS.Timeout | null = null;
+  private requests: FSWatcher | null = null;
   private stopped = false;
 
   start() {
+    void this.serveCli().catch((e: Error) => console.error(`[mail] listen-mail: ${e.message}`));
     this.timer = setInterval(() => void this.tick().catch((e: Error) => console.error(`[mail] ${e.message}`)), MINUTE);
     void this.tick().catch((e: Error) => console.error(`[mail] ${e.message}`));
   }
@@ -123,6 +140,7 @@ export class MailListeners {
   stop() {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
+    this.requests?.close();
     for (const t of this.pending.values()) clearTimeout(t);
     for (const p of this.events.values()) p.kill("SIGTERM");
     this.events.clear();
@@ -158,6 +176,42 @@ export class MailListeners {
   }
 
   list = readWatches;
+
+  /** Installs the listen-mail command and answers the requests it drops in the requests folder. */
+  private async serveCli() {
+    await mkdir(join(listenMailCli(), ".."), { recursive: true });
+    await writeFile(listenMailCli(), LISTEN_MAIL_CLI);
+    await chmod(listenMailCli(), 0o755);
+    await mkdir(requestDir(), { recursive: true });
+    this.requests = watchFs(requestDir(), () => void this.answerRequests());
+    await this.answerRequests();
+  }
+
+  private answering = Promise.resolve();
+
+  private answerRequests() {
+    this.answering = this.answering.then(() => this.answerPending()).catch((e: Error) => console.error(`[mail] listen-mail: ${e.message}`));
+    return this.answering;
+  }
+
+  private async answerPending() {
+    for (const name of await readdir(requestDir()).catch(() => [] as string[])) {
+      if (!/^\w+\.json$/.test(name) || name.endsWith(".result.json")) continue;
+      const file = join(requestDir(), name);
+      const claimed = `${file}.claimed`;
+      if (!(await rename(file, claimed).then(() => true, () => false))) continue;
+      const raw = await readFile(claimed, "utf8");
+      await unlink(claimed);
+      let result: { ok: boolean; text: string };
+      try {
+        const w = await this.add(requestSchema.parse(JSON.parse(raw)));
+        result = { ok: true, text: `Listening on ${w.account} for ${describe(w)} (search: ${w.query}) until ${w.expiresAt}${w.once ? ", first match only" : ""}. Listener id: ${w.id}.` };
+      } catch (e) {
+        result = { ok: false, text: (e as Error).message };
+      }
+      await writeFile(file.replace(/\.json$/, ".result.json"), JSON.stringify(result));
+    }
+  }
 
   accounts = accounts;
 

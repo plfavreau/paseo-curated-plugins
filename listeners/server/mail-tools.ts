@@ -1,7 +1,7 @@
 import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { describe } from "../shared/mail";
-import type { MailListeners } from "./mail";
+import { listenMailCli, type MailListeners } from "./mail";
 
 export function mailTools(mail: MailListeners) {
   return [
@@ -46,3 +46,6 @@ export function mailTools(mail: MailListeners) {
     }),
   ];
 }
+
+export const listenMailInstructions = () =>
+  `To be woken when a mail reaches the user's Gmail, run \`${listenMailCli()} --from <address>\` (or \`--query "<gmail search>"\`, none for the whole inbox; \`--once\` to stop after the first, \`--hours N\`, \`--account <email>\`). Each match arrives in this conversation as a message with the sender, subject and snippet. \`--list\` shows this conversation's mail listeners, \`--stop <id>\` stops one.`;

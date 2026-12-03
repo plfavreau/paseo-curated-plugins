@@ -5,7 +5,7 @@ Everything that is waiting to wake an agent up, in one place: a sidebar row and 
 ## Built-in listeners
 
 - **Schedules and heartbeats** read from the daemon's schedule files. Expanding one shows its cadence, next run and full prompt; pause, resume and stop go through `paseo schedule`.
-- **Mail (Gmail).** Agents get three tools: `listen_mail` (a sender, the whole inbox, or any Gmail search), `list_mail_listeners` and `stop_mail_listener`. A matching mail is queued into the conversation that created the listener, with only its sender, subject, snippet and a link. A listener lasts 7 days by default (30 at most) and can stop after the first match.
+- **Mail (Gmail).** Agents get three tools: `listen_mail` (a sender, the whole inbox, or any Gmail search), `list_mail_listeners` and `stop_mail_listener`. A matching mail is queued into the conversation that created the listener, with only its sender, subject, snippet and a link. A listener lasts 7 days by default (30 at most) and can stop after the first match. OpenCode agents do not receive plugin tools, so they get the same thing as a command, `~/.local/state/listeners/bin/listen-mail` (`--from`, `--query`, `--once`, `--hours`, `--list`, `--stop`), named in their instructions.
 
   The plugin keeps one connection per Google account, whatever the number of listeners: new mail arrives as Gmail push events through Pub/Sub, with a catch-up search every 15 minutes. Without Pub/Sub it searches every 3 minutes.
 

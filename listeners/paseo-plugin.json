@@ -1,0 +1,6 @@
+{
+  "id": "listeners",
+  "requirements": {
+    "paseo": ">=0.19.0"
+  }
+}

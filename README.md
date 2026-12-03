@@ -60,6 +60,9 @@ Antigravity CLI quota (weekly and five-hour limits, per model group) in Paseo's 
 ### [`pin-notes`](./pin-notes)
 Pin notes and links to a conversation, shown as pills above the composer.
 
+### [`listeners`](./listeners)
+Every schedule, heartbeat and watch waiting to wake an agent, in one popover per workspace, with pause and stop. Gives agents a Gmail listener (a sender, the inbox or any search) that queues matching mail into their conversation, using one Pub/Sub connection per account. Other kinds plug in as small executables. Setup: [listeners/OVERVIEW.md](./listeners/OVERVIEW.md).
+
 ## License
 
 MIT

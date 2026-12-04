@@ -1,7 +1,7 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { listenMailInstructions, mailTools } from "./server/mail-tools";
 import { MailListeners, mailDrafts } from "./server/mail";
-import { actOnProvided, cli, type Draft, provided, registered, schedules, stopRegistered } from "./server/sources";
+import { actOnProvided, cli, type Draft, extendSchedule, provided, registered, schedules, stopRegistered } from "./server/sources";
 import { actRpc, type Listener, listRpc } from "./shared/contracts";
 
 const mail = new MailListeners();
@@ -58,8 +58,10 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(actRpc, async ({ key, action }) => {
     const [source, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
-    if (source === "schedule" && action !== "stop") await cli("paseo", ["schedule", action, id]);
+    if (source === "schedule" && action === "extend") await extendSchedule(id);
+    else if (source === "schedule" && action !== "stop") await cli("paseo", ["schedule", action, id]);
     else if (source === "mail" && action === "stop") await mail.remove(id);
+    else if (source === "mail" && action === "extend") await mail.extend(id);
     else if (source === "provider") await actOnProvided(key, action);
     else if (source === "registry" && action === "stop") await stopRegistered(key);
     else throw new Error(`cannot ${action} ${key}`);

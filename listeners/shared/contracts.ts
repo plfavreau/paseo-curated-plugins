@@ -34,6 +34,8 @@ export const listenerSchema = z.object({
   expiresAt: z.string().nullable(),
   canStop: z.boolean(),
   canPause: z.boolean(),
+  /** Pushes the end a week from now. */
+  canExtend: z.boolean().default(false),
 });
 export type Listener = z.infer<typeof listenerSchema>;
 
@@ -45,6 +47,6 @@ export const listRpc = defineRpc({
 
 export const actRpc = defineRpc({
   name: "listeners.act",
-  input: z.object({ key: z.string(), action: z.enum(["stop", "pause", "resume"]) }),
+  input: z.object({ key: z.string(), action: z.enum(["stop", "pause", "resume", "extend"]) }),
   output: z.object({}),
 });

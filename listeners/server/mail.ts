@@ -117,7 +117,7 @@ const requestSchema = z.object({
   account: z.string().nullish(),
   label: z.string().nullish(),
   once: z.boolean().default(false),
-  hours: z.number().positive().max(24 * 30).default(24 * 7),
+  hours: z.number().min(0).max(24 * 30).default(24 * 7),
 });
 
 /** Runs one Pub/Sub listener per account that has watches, and stops it when the last watch goes. */
@@ -159,7 +159,7 @@ export class MailListeners {
       label: input.label ?? null,
       once: input.once,
       createdAt: now.toISOString(),
-      expiresAt: new Date(now.getTime() + input.hours * 60 * MINUTE).toISOString(),
+      expiresAt: input.hours ? new Date(now.getTime() + input.hours * 60 * MINUTE).toISOString() : null,
       seen: [],
       matches: 0,
       lastMatch: null,
@@ -205,7 +205,7 @@ export class MailListeners {
       let result: { ok: boolean; text: string };
       try {
         const w = await this.add(requestSchema.parse(JSON.parse(raw)));
-        result = { ok: true, text: `Listening on ${w.account} for ${describe(w)} (search: ${w.query}) until ${w.expiresAt}${w.once ? ", first match only" : ""}. Listener id: ${w.id}.` };
+        result = { ok: true, text: `Listening on ${w.account} for ${describe(w)} (search: ${w.query}) until ${w.expiresAt ?? "stopped"}${w.once ? ", first match only" : ""}. Listener id: ${w.id}.` };
       } catch (e) {
         result = { ok: false, text: (e as Error).message };
       }
@@ -220,7 +220,7 @@ export class MailListeners {
     const now = Date.now();
     const watches = [];
     for (const w of await readWatches()) {
-      if (Date.parse(w.expiresAt) < now) await removeWatch(w.id);
+      if (w.expiresAt && Date.parse(w.expiresAt) < now) await removeWatch(w.id);
       else watches.push(w);
     }
     const wanted = new Set(watches.map((w) => w.account));

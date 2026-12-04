@@ -569,7 +569,9 @@ async function refreshCredentials(account: StoredAccount): Promise<void> {
     }
     logRefreshFailure(account, { classification: "rejected", status: response.status, retryAfterMs: delay, recovery: "recovered", outcome: "recovered" });
   }
-  if (account.provider === "anthropic" && (await hasNamespace(account.id))) await writeClaudeCredentials(account);
+  // The vendor already rotated the refresh token: failing to mirror it must not lose the new one.
+  if (account.provider === "anthropic" && (await hasNamespace(account.id)))
+    await writeClaudeCredentials(account).catch((error) => console.error("[ai-accounts] could not mirror Claude credentials", error));
 }
 
 function usableOrThrow(account: StoredAccount | undefined): StoredAccount | undefined {

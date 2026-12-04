@@ -1,6 +1,6 @@
 # Listeners
 
-Everything that is waiting to wake an agent up, in one place: a sidebar row and a header button open a popover listing the active listeners of the focused workspace (or of every workspace), grouped by kind. Each row shows who it delivers to, when it last fired, and can be expanded, opened, paused or stopped.
+Everything that is waiting to wake an agent up, in one place: a button in the header of each workspace something listens for opens a popover listing its active listeners (or those of every workspace), grouped by kind. Each row shows who it delivers to, when it last fired, and can be expanded, opened, paused or stopped.
 
 ## Built-in listeners
 

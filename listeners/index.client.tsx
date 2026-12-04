@@ -1,26 +1,8 @@
-import type { PluginButtonRegistration, PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { SidebarRow } from "@getpaseo/plugin/client/ui";
-import { Pressable } from "react-native";
-import { FocusTracker, ListenerCount, ListenersPopover, WorkspaceListeners } from "./client/listeners";
+import type { PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
+import { WorkspaceListeners } from "./client/listeners";
 import { listRpc } from "./shared/contracts";
 
 const POLL_MS = 20_000;
-
-function ListenersItem({ theme, openPopover }: PluginSidebarItemProps) {
-  const open = () => openPopover(ListenersPopover);
-  return (
-    <SidebarRow
-      icon="Radio"
-      onPress={open}
-      trailing={
-        <Pressable accessibilityRole="button" accessibilityLabel="Listeners" onPress={open}>
-          <FocusTracker />
-          <ListenerCount theme={theme} />
-        </Pressable>
-      }
-    />
-  );
-}
 
 /** A header button on every workspace something listens for, labelled with how many. */
 function workspaceButtons(client: PluginClientContext) {
@@ -65,6 +47,5 @@ function workspaceButtons(client: PluginClientContext) {
 }
 
 export default function contribute(client: PluginClientContext) {
-  client.addSidebarFooterItem({ id: "listeners", title: "Listeners", Component: ListenersItem });
   return workspaceButtons(client);
 }

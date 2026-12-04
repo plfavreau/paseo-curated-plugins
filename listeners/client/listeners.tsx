@@ -1,61 +1,14 @@
 import type { PluginButtonContentProps, PluginPopoverProps } from "@getpaseo/plugin/client";
-import { openExternalUrl, useAgent, useAgents, useComposers, useRpc } from "@getpaseo/plugin/client";
+import { openExternalUrl, useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { actRpc, type Listener, listRpc } from "../shared/contracts";
 
 type Theme = PluginPopoverProps["theme"];
 
 const LIST_KEY = ["listeners", "list"];
-
-/** The workspace of the agent on screen: the focused composer is the same object as that agent's composer. */
-const PROBED = 40;
-let focusedWorkspace: string | null = null;
-const focusListeners = new Set<() => void>();
-function setFocusedWorkspace(id: string | null) {
-  if (focusedWorkspace === id) return;
-  focusedWorkspace = id;
-  for (const l of focusListeners) l();
-}
-
-/** Reports whether this agent's composer is the focused one (the same object, from the same React source). */
-function Probe({ agentId, focused }: { agentId: string; focused: unknown }) {
-  const [mine] = useComposers({ agentId });
-  const workspaceId = useAgent(agentId, (a) => a.workspaceId);
-  const match = Boolean(focused) && mine === focused;
-  useEffect(() => {
-    if (match && workspaceId) setFocusedWorkspace(workspaceId);
-  }, [match, workspaceId]);
-  return null;
-}
-
-/** Mount once (in the sidebar row): finds the workspace of the agent on screen among the recently active agents. */
-export function FocusTracker() {
-  const [focused] = useComposers({ focused: true });
-  const recent = useAgents({ orderBy: ["lastActivityAt", "desc"] }).slice(0, PROBED);
-  useEffect(() => {
-    if (!focused) setFocusedWorkspace(null);
-  }, [focused]);
-  return (
-    <>
-      {recent.map((ref) => (
-        <Probe key={ref.id} agentId={ref.id} focused={focused} />
-      ))}
-    </>
-  );
-}
-
-export function useFocusedWorkspaceId(): string | null {
-  return useSyncExternalStore(
-    (l) => {
-      focusListeners.add(l);
-      return () => focusListeners.delete(l);
-    },
-    () => focusedWorkspace,
-  );
-}
 
 /** Known kinds; a self-registered kind not listed here gets the default icon and its own name. */
 const KINDS: Record<string, { icon: string; label: string }> = {
@@ -333,38 +286,7 @@ function ListenersList({ theme, layout, workspaceId }: { theme: Theme; layout: P
   );
 }
 
-/** From the sidebar: the workspace on screen first, everything one tab away. */
-export function ListenersPopover({ theme, layout }: PluginPopoverProps) {
-  return <ListenersList theme={theme} layout={layout} workspaceId={useFocusedWorkspaceId()} />;
-}
-
 /** From a workspace header: this workspace first, everything one tab away. */
 export function WorkspaceListeners({ theme, layout, workspaceId }: PluginButtonContentProps) {
   return <ListenersList theme={theme} layout={layout} workspaceId={workspaceId} />;
-}
-
-/** Sidebar badge: what listens for the workspace on screen (everything when no agent is on screen). Paused schedules don't count. */
-export function ListenerCount({ theme }: { theme: Theme }) {
-  const query = useListeners();
-  const workspaceId = useFocusedWorkspaceId();
-  if (!query.data) return null;
-  const active = query.data.listeners.filter((l) => !l.paused);
-  const here = workspaceId ? active.filter((l) => l.workspaceId === workspaceId).length : null;
-  const lead = here ?? active.length;
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <View
-        style={{
-          minWidth: 20,
-          paddingHorizontal: 6,
-          paddingVertical: 1,
-          borderRadius: 999,
-          backgroundColor: lead ? theme.colors.accent : theme.colors.surface2,
-          alignItems: "center",
-        }}
-      >
-        <Text style={{ color: lead ? theme.colors.accentForeground : theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600" }}>{lead}</Text>
-      </View>
-    </View>
-  );
 }

@@ -264,12 +264,16 @@ export class MailListeners {
     });
   }
 
-  /** Several notifications arrive for one mail: check once they settle. */
+  /** Several notifications arrive for one mail: check once they settle, and again later since Gmail search can lag the notification. */
   private soon(account: Account) {
     clearTimeout(this.pending.get(account.email));
+    const check = () => void this.check(account).catch((e: Error) => console.error(`[mail ${account.email}] ${e.message}`));
     this.pending.set(
       account.email,
-      setTimeout(() => void this.check(account).catch((e: Error) => console.error(`[mail ${account.email}] ${e.message}`)), 3_000),
+      setTimeout(() => {
+        check();
+        this.pending.set(account.email, setTimeout(check, 30_000));
+      }, 3_000),
     );
   }
 

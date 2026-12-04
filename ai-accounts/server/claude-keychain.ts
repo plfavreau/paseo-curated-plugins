@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -9,6 +9,12 @@ import { DATA_DIR } from "./environment";
 
 const execFileAsync = promisify(execFile);
 const NAMESPACE_ROOT = join(DATA_DIR, "claude-code");
+// Claude Code keeps its login in the macOS Keychain, and in `.credentials.json` of its config dir elsewhere.
+const KEYCHAIN = process.platform === "darwin";
+
+function credentialsFile(accountId: string): string {
+  return join(namespaceDir(accountId), ".credentials.json");
+}
 
 export interface ClaudeCredentials {
   access: string;
@@ -48,11 +54,15 @@ export async function createNamespace(accountId: string): Promise<string> {
 
 export async function readClaudeCredentials(accountId: string): Promise<ClaudeCredentials | undefined> {
   try {
-    const { stdout } = await execFileAsync(
-      "/usr/bin/security",
-      ["find-generic-password", "-a", keychainUser(), "-w", "-s", serviceName(accountId)],
-      { cwd: homedir(), timeout: 5_000, maxBuffer: 1024 * 1024 },
-    );
+    const stdout = KEYCHAIN
+      ? (
+          await execFileAsync(
+            "/usr/bin/security",
+            ["find-generic-password", "-a", keychainUser(), "-w", "-s", serviceName(accountId)],
+            { cwd: homedir(), timeout: 5_000, maxBuffer: 1024 * 1024 },
+          )
+        ).stdout
+      : await readFile(credentialsFile(accountId), "utf8");
     const oauth = (JSON.parse(stdout.trim()) as { claudeAiOauth?: Record<string, unknown> }).claudeAiOauth;
     const access = oauth?.accessToken;
     const refresh = oauth?.refreshToken;
@@ -74,6 +84,10 @@ export async function writeClaudeCredentials(account: StoredAccount): Promise<vo
       subscriptionType: account.plan ?? "max",
     },
   });
+  if (!KEYCHAIN) {
+    await writeFile(credentialsFile(account.id), blob, { mode: 0o600 });
+    return;
+  }
   // `security` only accepts the secret as an argument; it is visible to this user's own processes for an instant.
   await execFileAsync(
     "/usr/bin/security",
@@ -83,6 +97,7 @@ export async function writeClaudeCredentials(account: StoredAccount): Promise<vo
 }
 
 export async function deleteClaudeCredentials(accountId: string): Promise<void> {
+  if (!KEYCHAIN) return rm(credentialsFile(accountId), { force: true });
   try {
     await execFileAsync(
       "/usr/bin/security",

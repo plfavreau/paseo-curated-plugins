@@ -64,12 +64,15 @@ function timing(l: Listener): string | null {
   return l.lastActivityAt ? `active ${relative(l.lastActivityAt)}` : null;
 }
 
+const endDate = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
 function Ends({ theme, listener }: { theme: Theme; listener: Listener }) {
   if (!listener.expiresAt) return null;
   const soon = endsAt(listener) - Date.now() < DAY;
   return (
-    <Text numberOfLines={1} style={{ color: soon ? theme.colors.statusWarning : theme.colors.foregroundMuted, fontSize: 11, fontWeight: soon ? "600" : "400" }}>
-      ends {relative(listener.expiresAt)}
+    <Text style={{ flexShrink: 0, color: soon ? theme.colors.statusWarning : theme.colors.foregroundMuted, fontSize: 11, fontWeight: soon ? "600" : "400" }}>
+      ends {relative(listener.expiresAt)} · {endDate(listener.expiresAt)}
     </Text>
   );
 }
@@ -121,14 +124,12 @@ function Row({ theme, listener, showWorkspace }: { theme: Theme; listener: Liste
           {listener.detail}
         </Text>
       ) : null}
-      <View style={{ flexDirection: "row", gap: 6 }}>
-        <Ends theme={theme} listener={listener} />
-        {meta ? (
-          <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foregroundMuted, fontSize: 11 }}>
-            {listener.expiresAt ? `· ${meta}` : meta}
-          </Text>
-        ) : null}
-      </View>
+      <Ends theme={theme} listener={listener} />
+      {meta ? (
+        <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+          {meta}
+        </Text>
+      ) : null}
       {act.isError && act.variables?.key === listener.key ? (
         <Text style={{ color: theme.colors.statusDanger, fontSize: 11 }}>{(act.error as Error).message}</Text>
       ) : null}
@@ -326,10 +327,12 @@ function NextToEnd({ theme, listener }: { theme: Theme; listener: Listener }) {
       }}
     >
       <Icon name="Hourglass" size={14} color={soon ? theme.colors.statusWarning : theme.colors.foregroundMuted} />
-      <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.foreground, fontSize: 12 }}>
-        Next to end: <Text style={{ fontWeight: "600" }}>{listener.title}</Text>{" "}
-        <Text style={{ color: soon ? theme.colors.statusWarning : theme.colors.foregroundMuted }}>{relative(listener.expiresAt)}</Text>
-      </Text>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: 12 }}>
+          Next to end: <Text style={{ fontWeight: "600" }}>{listener.title}</Text>
+        </Text>
+        <Ends theme={theme} listener={listener} />
+      </View>
       {listener.canExtend ? (
         <ActionButton
           theme={theme}

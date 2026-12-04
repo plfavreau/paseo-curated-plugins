@@ -16,12 +16,12 @@ export function mailTools(mail: MailListeners) {
         account: z.string().optional().describe("Gmail address to listen on; default the first account of this machine"),
         label: z.string().optional().describe("Short name shown in the Listeners overlay"),
         once: z.boolean().default(false).describe("Stop after the first matching mail (e.g. a verification code)"),
-        hours: z.number().positive().max(24 * 30).default(24 * 7).describe("Stop listening after this many hours"),
+        hours: z.number().min(0).max(24 * 30).default(24 * 7).describe("Stop listening after this many hours; 0 listens until stopped"),
       }),
       async execute(input, { agent }) {
         const watch = await mail.add({ ...input, agentId: agent.id });
         return {
-          text: `Listening on ${watch.account} for ${describe(watch)} (search: ${watch.query}) until ${watch.expiresAt}${watch.once ? ", first match only" : ""}. Listener id: ${watch.id}.`,
+          text: `Listening on ${watch.account} for ${describe(watch)} (search: ${watch.query}) until ${watch.expiresAt ?? "stopped"}${watch.once ? ", first match only" : ""}. Listener id: ${watch.id}.`,
         };
       },
     }),

@@ -42,8 +42,8 @@ if a.list:
 
 if not agent:
     sys.exit("PASEO_AGENT_ID is not set: run this from a Paseo agent")
-if not 0 < a.hours <= 720:
-    sys.exit("--hours must be between 0 and 720")
+if not 0 <= a.hours <= 720:
+    sys.exit("--hours must be between 0 (until stopped) and 720")
 requests = os.path.join(base, "requests")
 os.makedirs(requests, exist_ok=True)
 rid = secrets.token_hex(4)

@@ -10,7 +10,7 @@ export const mailWatchSchema = z.object({
   label: z.string().nullish(),
   once: z.boolean(),
   createdAt: z.string(),
-  expiresAt: z.string(),
+  expiresAt: z.string().nullable(),
   /** Message ids already delivered or older than the watch. */
   seen: z.array(z.string()),
   matches: z.number().int(),

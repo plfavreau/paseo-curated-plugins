@@ -42,6 +42,11 @@ Query output (psql, Supabase, sqlite, MySQL…) shows as a table: tap a row to r
 ### [`quote-selection`](./quote-selection)
 Select text in a message and press Q to comment on it, like reviewing a doc: numbered badges in the chat, an "N annotations" pill with Clear all and Send now, and comments sent with your next message.
 
+### [`workspace-mention`](./workspace-mention)
+Cmd+click a workspace in the sidebar to mention it where you type, instead of copying its name. The mention carries the exact workspace and host ids for the agent, and shows as a soft pill in the composer and in the chat; a pill opens its workspace. The attachment menu can also search workspaces.
+
+<img src="docs/screenshots/workspace-mention.png" width="680" alt="workspace-mention">
+
 ## Around it
 
 ### [`system-health`](./system-health)

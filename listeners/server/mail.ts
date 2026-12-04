@@ -36,6 +36,7 @@ const accountSchema = z.object({
 });
 type Account = z.infer<typeof accountSchema>;
 
+const DAY = 86_400_000;
 const MINUTE = 60_000;
 /** With Pub/Sub the poll only catches what an event missed; without it, it is the only signal. */
 const CATCH_UP = { events: 15 * MINUTE, poll: 3 * MINUTE };
@@ -173,6 +174,15 @@ export class MailListeners {
   async remove(id: string) {
     await removeWatch(id);
     void this.tick().catch((e: Error) => console.error(`[mail] ${e.message}`));
+  }
+
+  /** A week more, at most the 30 days a new listener can ask for. */
+  async extend(id: string) {
+    const watch = (await readWatches()).find((w) => w.id === id);
+    if (!watch?.expiresAt) throw new Error(`no expiring mail listener ${id}`);
+    const now = Date.now();
+    const end = Math.min(Math.max(Date.parse(watch.expiresAt), now) + 7 * DAY, now + 30 * DAY);
+    await saveWatch({ ...watch, expiresAt: new Date(end).toISOString() });
   }
 
   list = readWatches;
@@ -339,6 +349,7 @@ export async function mailDrafts(listeners: MailListeners): Promise<Draft[]> {
       expiresAt: w.expiresAt,
       canStop: true,
       canPause: false,
+      canExtend: Boolean(w.expiresAt),
     };
   });
 }

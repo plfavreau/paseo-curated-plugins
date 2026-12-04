@@ -122,6 +122,7 @@ export async function schedules(): Promise<Draft[]> {
         expiresAt: s.expiresAt ?? null,
         canStop: false,
         canPause: true,
+        canExtend: Boolean(s.expiresAt),
       },
     ];
   });
@@ -151,6 +152,7 @@ const providedSchema = z.array(
     facts: z.array(z.tuple([z.string(), z.string()])).nullish(),
     canStop: z.boolean().nullish(),
     canPause: z.boolean().nullish(),
+    canExtend: z.boolean().nullish(),
   }),
 );
 
@@ -188,6 +190,7 @@ export async function provided(): Promise<Draft[]> {
           expiresAt: r.expiresAt ?? null,
           canStop: r.canStop ?? false,
           canPause: r.canPause ?? false,
+          canExtend: r.canExtend ?? false,
         }),
       );
     }),
@@ -268,6 +271,7 @@ export async function registered(): Promise<Draft[]> {
       expiresAt: r.expiresAt ?? null,
       canStop: Boolean(r.pid),
       canPause: false,
+      canExtend: false,
     });
   }
   return out;
@@ -278,4 +282,14 @@ export async function stopRegistered(key: string): Promise<void> {
   const r = registeredSchema.parse(JSON.parse(await readFile(file, "utf8")));
   if (r.pid && alive(r.pid)) process.kill(r.pid, "SIGTERM");
   await unlink(file).catch(() => {});
+}
+
+/** A week more than the schedule's current end (`--expires-in` counts from now). */
+export async function extendSchedule(id: string): Promise<void> {
+  const rows = await readJsonDir(join(paseoHome(), "schedules"));
+  const s = rows.map(({ value }) => scheduleSchema.safeParse(value)).find((p) => p.success && p.data.id === id);
+  const end = s?.success && s.data.expiresAt ? Date.parse(s.data.expiresAt) : NaN;
+  if (Number.isNaN(end)) throw new Error(`no expiring schedule ${id}`);
+  const hours = Math.ceil((Math.max(end, Date.now()) + 7 * 86_400_000 - Date.now()) / 3_600_000);
+  await cli("paseo", ["schedule", "update", id, "--expires-in", `${hours}h`]);
 }

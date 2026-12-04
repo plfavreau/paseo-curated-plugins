@@ -29,7 +29,7 @@ function useAct() {
   const act = useRpc(actRpc);
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (input: { key: string; action: "stop" | "pause" | "resume" }) => act(input),
+    mutationFn: (input: { key: string; action: "stop" | "pause" | "resume" | "extend" }) => act(input),
     onSettled: () => queries.invalidateQueries({ queryKey: LIST_KEY }),
   });
 }
@@ -50,12 +50,28 @@ function relative(iso: string | null): string | null {
   return ms >= 0 ? `in ${text}` : `${text} ago`;
 }
 
+const DAY = 86_400_000;
+
+const endsAt = (l: Listener) => (l.expiresAt ? Date.parse(l.expiresAt) : Number.POSITIVE_INFINITY);
+
+/** Ending soonest first, so what needs an extension is on top. */
+const byEnd = (a: Listener, b: Listener) => endsAt(a) - endsAt(b);
+
 function timing(l: Listener): string | null {
   if (l.paused) return "paused";
   const next = relative(l.nextAt);
   if (next) return next.endsWith("ago") ? "run due" : `next ${next}`;
-  const parts = [l.lastActivityAt && `active ${relative(l.lastActivityAt)}`, l.expiresAt && `ends ${relative(l.expiresAt)}`];
-  return parts.filter(Boolean).join(" · ") || null;
+  return l.lastActivityAt ? `active ${relative(l.lastActivityAt)}` : null;
+}
+
+function Ends({ theme, listener }: { theme: Theme; listener: Listener }) {
+  if (!listener.expiresAt) return null;
+  const soon = endsAt(listener) - Date.now() < DAY;
+  return (
+    <Text numberOfLines={1} style={{ color: soon ? theme.colors.statusWarning : theme.colors.foregroundMuted, fontSize: 11, fontWeight: soon ? "600" : "400" }}>
+      ends {relative(listener.expiresAt)}
+    </Text>
+  );
 }
 
 function ActionButton({ theme, label, onPress, busy }: { theme: Theme; label: string; onPress: () => void; busy: boolean }) {
@@ -105,11 +121,14 @@ function Row({ theme, listener, showWorkspace }: { theme: Theme; listener: Liste
           {listener.detail}
         </Text>
       ) : null}
-      {meta ? (
-        <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
-          {meta}
-        </Text>
-      ) : null}
+      <View style={{ flexDirection: "row", gap: 6 }}>
+        <Ends theme={theme} listener={listener} />
+        {meta ? (
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foregroundMuted, fontSize: 11 }}>
+            {listener.expiresAt ? `· ${meta}` : meta}
+          </Text>
+        ) : null}
+      </View>
       {act.isError && act.variables?.key === listener.key ? (
         <Text style={{ color: theme.colors.statusDanger, fontSize: 11 }}>{(act.error as Error).message}</Text>
       ) : null}
@@ -158,6 +177,9 @@ function Row({ theme, listener, showWorkspace }: { theme: Theme; listener: Liste
             label={listener.paused ? "Resume" : "Pause"}
             onPress={() => act.mutate({ key: listener.key, action: listener.paused ? "resume" : "pause" })}
           />
+        ) : null}
+        {listener.canExtend ? (
+          <ActionButton theme={theme} busy={busy} label="+7 d" onPress={() => act.mutate({ key: listener.key, action: "extend" })} />
         ) : null}
         {listener.canStop ? (
           <ActionButton theme={theme} busy={busy} label="Stop" onPress={() => act.mutate({ key: listener.key, action: "stop" })} />
@@ -241,12 +263,14 @@ function ListenersList({ theme, layout, workspaceId }: { theme: Theme; layout: P
   const here = workspaceId ? all.filter((l) => l.workspaceId === workspaceId) : [];
   const listeners = scope === "here" ? here : all;
   const groups = new Map<string, Listener[]>();
-  for (const l of listeners) groups.set(l.kind, [...(groups.get(l.kind) ?? []), l]);
+  for (const l of [...listeners].sort(byEnd)) groups.set(l.kind, [...(groups.get(l.kind) ?? []), l]);
+  const next = listeners.filter((l) => l.expiresAt && !l.paused).sort(byEnd)[0];
 
   return (
     <View style={{ width: layout.compact ? undefined : 400, maxHeight: 560, gap: 10 }}>
       <Text style={{ color: theme.colors.foreground, fontSize: 15, fontWeight: "600" }}>Listeners</Text>
       {workspaceId ? <Tabs theme={theme} value={scope} onChange={setScope} here={here.length} all={all.length} /> : null}
+      {next ? <NextToEnd theme={theme} listener={next} /> : null}
       {query.isLoading ? <ActivityIndicator /> : null}
       {query.isError ? <Text style={{ color: theme.colors.foregroundMuted }}>{(query.error as Error).message}</Text> : null}
       {query.data && listeners.length === 0 ? (
@@ -282,6 +306,38 @@ function ListenersList({ theme, layout, workspaceId }: { theme: Theme; layout: P
           ⚠ {e}
         </Text>
       ))}
+    </View>
+  );
+}
+
+function NextToEnd({ theme, listener }: { theme: Theme; listener: Listener }) {
+  const act = useAct();
+  const soon = endsAt(listener) - Date.now() < DAY;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        padding: 8,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: soon ? theme.colors.statusWarning : theme.colors.border,
+      }}
+    >
+      <Icon name="Hourglass" size={14} color={soon ? theme.colors.statusWarning : theme.colors.foregroundMuted} />
+      <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.foreground, fontSize: 12 }}>
+        Next to end: <Text style={{ fontWeight: "600" }}>{listener.title}</Text>{" "}
+        <Text style={{ color: soon ? theme.colors.statusWarning : theme.colors.foregroundMuted }}>{relative(listener.expiresAt)}</Text>
+      </Text>
+      {listener.canExtend ? (
+        <ActionButton
+          theme={theme}
+          busy={act.isPending}
+          label="+7 d"
+          onPress={() => act.mutate({ key: listener.key, action: "extend" })}
+        />
+      ) : null}
     </View>
   );
 }

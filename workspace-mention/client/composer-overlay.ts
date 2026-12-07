@@ -52,6 +52,15 @@ function setCaret(color: string): void {
   if (caretSheet.textContent !== rule) caretSheet.textContent = rule;
 }
 
+// Read with the flag off: a flagged field's own colour is transparent, and a caret of that colour is invisible.
+function textColor(field: Dom): string {
+  const flagged = field.hasAttribute(FLAG);
+  if (flagged) field.removeAttribute(FLAG);
+  const color = web.getComputedStyle(field).color;
+  if (flagged) field.setAttribute(FLAG, "");
+  return color;
+}
+
 class Overlay {
   private mirror: Dom = null;
   private lastValue = "";
@@ -69,7 +78,7 @@ class Overlay {
     if (!this.mirror) {
       this.mirror = web.document.createElement("div");
       this.mirror.className = "wm-mirror";
-      this.color = web.getComputedStyle(field).color;
+      this.color = textColor(field);
       setCaret(this.color);
       field.setAttribute(FLAG, "");
     }
@@ -100,13 +109,20 @@ class Overlay {
   }
 }
 
+// Paseo runs this client once per connected host that has the plugin; only one of them may draw.
+const OWNER = "__workspaceMentionOverlayOwner";
+
 export function installComposerOverlay(): () => void {
+  const token = {};
   const style = web.document.createElement("style");
   style.textContent = PAGE_STYLE;
   web.document.head.appendChild(style);
   const overlays = new Map<Dom, Overlay>();
   let frame = 0;
   const tick = () => {
+    frame = web.requestAnimationFrame(tick);
+    if (web[OWNER] && web[OWNER] !== token) return;
+    web[OWNER] = token;
     for (const field of web.document.querySelectorAll(COMPOSER)) {
       if (!overlays.has(field)) overlays.set(field, new Overlay(field));
     }
@@ -116,11 +132,11 @@ export function installComposerOverlay(): () => void {
         overlays.delete(field);
       } else overlay.sync();
     }
-    frame = web.requestAnimationFrame(tick);
   };
   frame = web.requestAnimationFrame(tick);
   return () => {
     web.cancelAnimationFrame(frame);
+    if (web[OWNER] === token) delete web[OWNER];
     for (const overlay of overlays.values()) overlay.clear();
     style.remove();
     caretSheet?.remove();

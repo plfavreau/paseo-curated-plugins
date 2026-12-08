@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { nativeOwnershipRpc } from "../shared/contracts";
-import { daemonUrl, PLUGIN_ID } from "./environment";
+import { daemonLocalCredential, daemonUrl, PLUGIN_ID } from "./environment";
 
 const execFileAsync = promisify(execFile);
 
@@ -29,7 +29,7 @@ export async function openCodeProcessIds(readProcesses = async () => {
 export async function liveNativeOwnership() {
   const url = daemonUrl();
   if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname)) throw new Error("Run handoff on the daemon host using its loopback endpoint");
-  const daemon = new DaemonClient({ url, clientId: `${PLUGIN_ID}-handoff-${randomUUID()}`, clientType: "cli", connectTimeoutMs: 10_000, reconnect: { enabled: false } });
+  const daemon = new DaemonClient({ url, clientId: `${PLUGIN_ID}-handoff-${randomUUID()}`, clientType: "cli", localCredential: daemonLocalCredential, connectTimeoutMs: 10_000, reconnect: { enabled: false } });
   try {
     await daemon.connect();
     return nativeOwnershipRpc.output.parse(await daemon.invokePluginRpc(PLUGIN_ID, nativeOwnershipRpc.name, {}));

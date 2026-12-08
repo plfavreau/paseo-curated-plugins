@@ -378,6 +378,12 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
     );
   };
 
+  const status = (
+    <>
+      {notice ? <Text style={[ui.footnote, { color: c.statusSuccess }]}>{notice}</Text> : null}
+      {error ? <Text style={[ui.danger, { paddingHorizontal: 2 }]}>{error instanceof Error ? error.message : String(error)}</Text> : null}
+    </>
+  );
   const body = (
     <>
       {popover ? (
@@ -581,8 +587,7 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
         </Group>
       ) : null}
 
-      {notice ? <Text style={[ui.footnote, { color: c.statusSuccess }]}>{notice}</Text> : null}
-      {error ? <Text style={[ui.danger, { paddingHorizontal: 2 }]}>{error instanceof Error ? error.message : String(error)}</Text> : null}
+      {popover ? null : status}
     </>
   );
 
@@ -598,6 +603,10 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
     const { padding, gap, ...frame } = content;
     return (
       <FloatingLayer style={{ ...frame, flexShrink: 1, minHeight: 0 }}>
+        {notice || error ? (
+          // Pinned above the list: at its end, a failed switch scrolled out of sight and the click looked ignored.
+          <View style={{ paddingHorizontal: padding, paddingTop: padding, gap: 6 }}>{status}</View>
+        ) : null}
         <ScrollView bounces={false} style={{ flexShrink: 1 }} contentContainerStyle={{ padding, gap }}>
           {body}
         </ScrollView>

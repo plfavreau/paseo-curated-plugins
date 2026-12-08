@@ -251,7 +251,8 @@ export function Dropdown({
           style={[
             {
               position: "absolute",
-              right: Math.max(layer ? 4 : 8, frame.layerW - (frame.x + frame.w)),
+              // Right-aligned to the trigger, but kept inside the layer: a trigger on the left (the resets tag) would push it off the edge.
+              right: Math.min(Math.max(layer ? 4 : 8, frame.layerW - (frame.x + frame.w)), Math.max(4, frame.layerW - Math.min(width, frame.layerW - 8) - 4)),
               width: Math.min(width, frame.layerW - 8),
               maxHeight: Math.min(maxHeight, room),
               paddingVertical: 5,

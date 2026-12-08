@@ -194,7 +194,8 @@ export function FloatingLayer({ children, style }: { children: ReactNode; style?
   );
 }
 
-type Frame = { x: number; y: number; w: number; h: number; layerW: number; layerH: number };
+/** Anchor position in layer coordinates, plus the room the window leaves above and below it. */
+type Frame = { x: number; y: number; w: number; h: number; layerW: number; layerH: number; windowAbove: number; windowBelow: number };
 
 /** A floating menu anchored to its trigger, layered above the page so it never reflows it. */
 export function Dropdown({
@@ -227,17 +228,22 @@ export function Dropdown({
   };
   const open = () =>
     anchor.current?.measureInWindow((x, y, w, h) => {
+      const windowAbove = y;
+      const windowBelow = window.height - (y + h);
       const root = layer?.root.current;
-      if (!root) return setFrame({ x, y, w, h, layerW: window.width, layerH: window.height });
-      root.measureInWindow((lx, ly, lw, lh) => setFrame({ x: x - lx, y: y - ly, w, h, layerW: lw, layerH: lh }));
+      if (!root) return setFrame({ x, y, w, h, layerW: window.width, layerH: window.height, windowAbove, windowBelow });
+      root.measureInWindow((lx, ly, lw, lh) => setFrame({ x: x - lx, y: y - ly, w, h, layerW: lw, layerH: lh, windowAbove, windowBelow }));
     });
   const c = theme.colors;
 
   let panel: ReactNode = null;
   if (frame) {
     const below = frame.y + frame.h + 6;
-    const flipUp = !layer && below + Math.min(maxHeight, 320) > frame.layerH && frame.y > frame.layerH / 2;
-    const room = layer ? maxHeight : flipUp ? frame.y - 14 : frame.layerH - below - 8;
+    // Inside a popover the layer clips the panel, so it must fit both the layer and the window, or it can't be scrolled to its end.
+    const roomBelow = Math.min(frame.layerH - below, frame.windowBelow - 6) - 8;
+    const roomAbove = Math.min(frame.y, frame.windowAbove) - 14;
+    const flipUp = roomBelow < Math.min(maxHeight, 320) && roomAbove > roomBelow;
+    const room = Math.max(120, flipUp ? roomAbove : roomBelow);
     panel = (
       <>
         <Pressable accessibilityLabel="Close menu" onPress={close} style={[StyleSheet.absoluteFill, { cursor: "auto" } as ViewStyle]} />

@@ -590,7 +590,17 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
     maxWidth: popover ? 400 : 720,
     alignSelf: "center" as const,
   };
-  if (popover) return <FloatingLayer style={content}>{body}</FloatingLayer>;
+  if (popover) {
+    // Paseo bounds the popover's height without scrolling it, so the list scrolls itself; menus float over the visible part.
+    const { padding, gap, ...frame } = content;
+    return (
+      <FloatingLayer style={{ ...frame, flexShrink: 1, minHeight: 0 }}>
+        <ScrollView bounces={false} style={{ flexShrink: 1 }} contentContainerStyle={{ padding, gap }}>
+          {body}
+        </ScrollView>
+      </FloatingLayer>
+    );
+  }
   return (
     <ScrollView contentContainerStyle={content} style={{ flex: 1, backgroundColor: c.surface0 }}>
       {body}

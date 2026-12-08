@@ -62,6 +62,15 @@ function paseoHome(): string {
   return process.env.PASEO_HOME || join(homedir(), ".paseo");
 }
 
+/** The token the daemon writes for same-host clients; once the daemon has a password, connecting without it fails with "Password required". */
+export function daemonLocalCredential(): string | undefined {
+  try {
+    return readFileSync(join(paseoHome(), "local-credential"), "utf8").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The daemon's `listen` setting, as written in ~/.paseo/config.json. */
 export function daemonUrl(): string {
   let listen = process.env.PASEO_LISTEN || "127.0.0.1:6767";

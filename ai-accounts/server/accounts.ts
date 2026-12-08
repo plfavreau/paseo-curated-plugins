@@ -30,7 +30,7 @@ import {
 } from "./account-store";
 import { removeNamespace } from "./claude-keychain";
 import { syncOpenCodePluginsInBackground } from "./opencode-shims";
-import { PLUGIN_ID, daemonUrl, paseoCliPath } from "./environment";
+import { PLUGIN_ID, daemonLocalCredential, daemonUrl, paseoCliPath } from "./environment";
 import { claudeResets, nextRecovery, normalizeUsage, recommendAccount, toRecommendationAccount } from "./recommendation";
 import { NATIVE_OPENAI_ACCOUNT_ID, nativeOpenAIAccount, nativeOpenAIStatus, requireManagedProvider } from "./native-openai";
 
@@ -112,6 +112,7 @@ export function createDaemonClient(): DaemonClient {
     url: daemonUrl(),
     clientId: `${PLUGIN_ID}-${randomUUID()}`,
     clientType: "cli",
+    localCredential: daemonLocalCredential,
     reconnect: { enabled: false },
   });
 }

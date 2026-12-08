@@ -10,7 +10,7 @@ import {
   setModelPreference,
   switchAccount,
 } from "./server/accounts";
-import { getAutoSwitch, setAutoSwitch } from "./server/account-store";
+import { getAutoSwitch, redeemClaudeReset, setAutoSwitch } from "./server/account-store";
 import { onTurnEnded } from "./server/limit-switch";
 import { getHealth, getSessions, planBalance, setSessionTier, startBalance } from "./server/balance";
 import { getForceStatus, planForce, startForce } from "./server/force-account";
@@ -31,6 +31,7 @@ import {
   forceStatusRpc,
   modelCatalogRpc,
   nativeOwnershipRpc,
+  redeemClaudeResetRpc,
   redeemResetRpc,
   removeAccountRpc,
   reopenLoginRpc,
@@ -61,6 +62,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(setTierRpc, setSessionTier);
   server.handle(healthRpc, getHealth);
   server.handle(redeemResetRpc, redeemNativeOpenAIReset);
+  server.handle(redeemClaudeResetRpc, redeemClaudeReset);
   server.handle(autoSwitchGetRpc, getAutoSwitch);
   server.handle(autoSwitchSetRpc, setAutoSwitch);
   syncOpenCodePluginsInBackground();

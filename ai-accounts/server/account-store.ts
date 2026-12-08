@@ -698,3 +698,34 @@ export async function refreshUsage(accountId: string): Promise<void> {
     });
   }
 }
+
+export type ClaudeResetResult = { result: "reset" | "already_used" | "not_limited" | "cooldown" | "ineligible" | "unavailable"; reason: string | null; resetsLeft: number | null };
+
+/** Spends one banked Claude limit reset of `grantId`, as Claude Code's /limit-reset does. It cannot be undone. */
+export async function redeemClaudeReset({ accountId, grantId }: { accountId: string; grantId: string }): Promise<ClaudeResetResult> {
+  if (!/^[a-z0-9_-]{1,40}$/.test(grantId)) throw new Error("Unknown reset");
+  const access = await withStore(async (store) => {
+    const found = store.accounts.find((candidate) => candidate.id === accountId && candidate.provider === "anthropic");
+    if (!found) throw new Error("AI account not found");
+    if (found.expires <= Date.now() + REFRESH_MARGIN_MS) await refreshCredentials(found);
+    if (found.expires <= Date.now() + USABLE_MARGIN_MS) throw new Error(found.needsReauth ? "Sign in again first." : "The sign-in could not be renewed, try again shortly.");
+    return found.access;
+  });
+  const headers = { ...anthropicHeaders(), Authorization: `Bearer ${access}` };
+  const profile = await fetch("https://api.anthropic.com/api/oauth/profile", { headers, signal: AbortSignal.timeout(8_000) });
+  if (!profile.ok) throw new Error(`Claude profile request failed (${profile.status})`);
+  const organization = ((await profile.json()) as { organization?: { uuid?: string } }).organization?.uuid;
+  if (!organization) throw new Error("Claude did not return the account's organization");
+  const response = await fetch(`https://api.anthropic.com/api/organizations/${organization}/reset_rate_limits`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ program: "cedar_ember", grant_id: grantId, request_id: randomUUID() }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!response.ok) throw new Error(`Claude refused the reset (${response.status}).`);
+  const body = (await response.json()) as { result?: string; reason?: string | null; resets_left?: number | null };
+  const results: ClaudeResetResult["result"][] = ["reset", "already_used", "not_limited", "cooldown", "ineligible", "unavailable"];
+  const result = results.find((candidate) => candidate === body.result) ?? "unavailable";
+  await refreshUsage(accountId);
+  return { result, reason: body.reason ?? null, resetsLeft: typeof body.resets_left === "number" ? body.resets_left : null };
+}

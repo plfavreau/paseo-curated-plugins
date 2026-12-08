@@ -21,6 +21,7 @@ import { SessionsOverview } from "./sessions-overview";
 import { AccountSheet } from "./account-sheet";
 import { BRAND, ProviderLogo } from "./brand";
 import { AutoSwitchSettings } from "./auto-switch";
+import { ResetsMenu } from "./resets-menu";
 import { Button, CLICKABLE, Dropdown, FloatingLayer, Group, MenuItem, MenuSearch, Meter, SectionHead, TABULAR, Tag, useUi } from "./ui";
 
 export { BRAND, ProviderLogo };
@@ -309,7 +310,9 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
             {isDefault ? <Tag color={c.foreground}>Default</Tag> : null}
             {native ? <Tag color={c.foregroundMuted}>{account.plan ? `Native · ${account.plan}` : "Native"}</Tag> : null}
             {isRecommended ? <Tag color={c.foregroundMuted}>Recommended</Tag> : null}
-            {account.resets && account.resets.available > 0 ? <Tag color={brand.accent}>{`↻ ${account.resets.available} reset${account.resets.available > 1 ? "s" : ""}`}</Tag> : null}
+            {account.resets && account.resets.available > 0 ? (
+              <ResetsMenu theme={theme} accent={brand.accent} accountId={account.id} email={account.email} native={!!native} resets={account.resets} />
+            ) : null}
             <Text numberOfLines={1} style={[ui.secondary, { flexShrink: 1 }]}>
               {account.usage.length === 0 ? "Usage unavailable" : ""}
             </Text>

@@ -59,13 +59,35 @@ export function normalizeUsage(provider: AccountProvider, value: unknown): Usage
   return windows;
 }
 
+export type ResetGrant = {
+  id: string;
+  label: string;
+  resetsLeft: number;
+  endsAt: string | null;
+  usableNow: boolean;
+  unavailableReason: string | null;
+  clears: string[];
+};
+
+type RawGrant = { id?: unknown; label?: unknown; resets_left?: unknown; ends_at?: unknown; usable_now?: unknown; paused?: unknown; unavailable_reason?: unknown; clears?: unknown };
+
 /** Banked limit resets from a Claude usage reading's `cedar_ember` block. */
-export function claudeResets(usage: unknown): { available: number; expiresAt: string | null } | null {
+export function claudeResets(usage: unknown): { available: number; expiresAt: string | null; grants: ResetGrant[] } | null {
   const block = (usage as { cedar_ember?: { grants?: unknown } } | null | undefined)?.cedar_ember;
   if (!block || !Array.isArray(block.grants)) return null;
-  const grants = block.grants.filter((grant): grant is { resets_left: number; ends_at?: unknown } => typeof grant?.resets_left === "number" && grant.resets_left > 0);
-  const ends = grants.map((grant) => grant.ends_at).filter((end): end is string => typeof end === "string").sort();
-  return { available: grants.reduce((sum, grant) => sum + grant.resets_left, 0), expiresAt: ends[0] ?? null };
+  const grants: ResetGrant[] = (block.grants as RawGrant[])
+    .filter((grant) => typeof grant?.id === "string" && typeof grant.resets_left === "number" && grant.resets_left > 0)
+    .map((grant) => ({
+      id: grant.id as string,
+      label: typeof grant.label === "string" ? grant.label : (grant.id as string),
+      resetsLeft: grant.resets_left as number,
+      endsAt: typeof grant.ends_at === "string" ? grant.ends_at : null,
+      usableNow: grant.usable_now === true && grant.paused !== true,
+      unavailableReason: typeof grant.unavailable_reason === "string" ? grant.unavailable_reason : null,
+      clears: Array.isArray(grant.clears) ? grant.clears.filter((window): window is string => typeof window === "string") : [],
+    }))
+    .sort((a, b) => (a.endsAt ?? "9").localeCompare(b.endsAt ?? "9"));
+  return { available: grants.reduce((sum, grant) => sum + grant.resetsLeft, 0), expiresAt: grants.find((grant) => grant.endsAt)?.endsAt ?? null, grants };
 }
 
 export function toRecommendationAccount(account: StoredAccount): RecommendationAccount {

@@ -25,6 +25,18 @@ const usageWindowSchema = z.object({
   blocked: z.boolean(),
 });
 
+const resetGrantSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  resetsLeft: z.number(),
+  endsAt: z.string().nullable(),
+  usableNow: z.boolean(),
+  /** Why it cannot be used now, as Claude reports it (e.g. `blocked_seven_day`). */
+  unavailableReason: z.string().nullable(),
+  /** Usage windows the reset refills, e.g. `seven_day`. */
+  clears: z.array(z.string()),
+});
+
 const accountSchema = z.object({
   id: z.string(),
   provider: providerSchema,
@@ -36,8 +48,14 @@ const accountSchema = z.object({
   usageFetchedAt: z.string().nullable(),
   usageError: z.string().nullable(),
   needsReauth: z.boolean(),
-  /** Banked full resets (OpenAI only); null when unknown or not applicable. */
-  resets: z.object({ available: z.number(), expiresAt: z.string().nullable() }).nullable(),
+  /** Banked limit resets; null when unknown or not applicable. `grants` lists Claude's programs, empty for OpenAI's single pool. */
+  resets: z
+    .object({
+      available: z.number(),
+      expiresAt: z.string().nullable(),
+      grants: z.array(resetGrantSchema).default([]),
+    })
+    .nullable(),
 });
 
 export const accountStateRpc = defineRpc({
@@ -101,6 +119,16 @@ export const redeemResetRpc = defineRpc({
   name: "ai-accounts.openai.reset.redeem",
   input: z.object({}),
   output: z.object({ outcome: z.enum(["reset", "nothing_to_reset", "no_credit", "already_redeemed"]), windowsReset: z.number() }),
+});
+
+export const redeemClaudeResetRpc = defineRpc({
+  name: "ai-accounts.claude.reset.redeem",
+  input: z.object({ accountId: z.string(), grantId: z.string() }),
+  output: z.object({
+    result: z.enum(["reset", "already_used", "not_limited", "cooldown", "ineligible", "unavailable"]),
+    reason: z.string().nullable(),
+    resetsLeft: z.number().nullable(),
+  }),
 });
 
 export const setPreferredAccountRpc = defineRpc({

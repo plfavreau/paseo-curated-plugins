@@ -60,7 +60,7 @@ export default function contribute(client: PluginClientContext) {
   });
   client.addScreen({ id: "settings", title: "AI accounts", Component: AccountsScreen });
   client.addTimelineRenderer({ kind: SWITCH_NOTE_KIND, version: SWITCH_NOTE_VERSION, schema: switchNoteSchema, Component: SwitchNoteView });
-  client.addSidebarFooterItem({ id: "settings", title: "AI accounts", Component: SettingsSidebarItem });
+  client.addSidebarHeaderItem({ id: "settings", title: "AI accounts", Component: SettingsSidebarItem });
   client.addCommandCenterItem({
     id: "open-provider-settings",
     title: "AI accounts (all sessions)",

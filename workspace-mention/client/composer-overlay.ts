@@ -13,24 +13,35 @@ const COPIED = [
   "word-spacing", "text-indent", "tab-size", "padding-top", "padding-right", "padding-bottom", "padding-left",
   "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "box-sizing", "text-align",
 ];
+// The Minitap theme lays its own mirror here to draw a pasted [Image #N] as a thumbnail. With a
+// mention in the same message both mirrors are up: ours draws the text, the theme's only its thumbnails.
+const IMAGE_MIRROR = "[data-mt-mirror]";
+const IMAGE = /\[Image #(\d+)\]/g;
+// Only the fill goes transparent: `color` keeps the real colour, for the caret and for the other mirror.
 const PAGE_STYLE = `
-textarea[${FLAG}] { color: transparent !important; -webkit-text-fill-color: transparent !important; }
+textarea[${FLAG}] { -webkit-text-fill-color: transparent !important; }
+div:has(textarea[${FLAG}]) > ${IMAGE_MIRROR} { color: transparent !important; }
 textarea[${FLAG}]::selection { color: transparent; }
 .wm-mirror { position: absolute; pointer-events: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; border-style: solid; border-color: transparent; margin: 0; z-index: 1; }
 .wm-pill { border-radius: 4px; background: rgba(99,102,241,0.08); }
 .wm-name { color: rgb(99,102,241); }
 .wm-dim { color: rgb(99,102,241); opacity: 0.22; }
+.wm-image { visibility: hidden; }
 `;
 
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-function render(value: string): string {
+// Text outside the mentions, minus the image tokens a thumbnail already covers.
+const plain = (text: string, thumbnails: Set<string>) =>
+  escape(text).replace(IMAGE, (token, n) => (thumbnails.has(n) ? `<span class="wm-image">${token}</span>` : token));
+
+function render(value: string, thumbnails: Set<string>): string {
   let html = "";
   let last = 0;
   for (const m of value.matchAll(MENTION)) {
     const at = m.index ?? 0;
     const [name, host] = m[1].split(" · ");
-    html += escape(value.slice(last, at));
+    html += plain(value.slice(last, at), thumbnails);
     html +=
       `<span class="wm-pill"><span class="wm-dim">@[</span><span class="wm-name">${escape(name)}</span>` +
       (host !== undefined ? `<span class="wm-dim"> · ${escape(host)}</span>` : "") +
@@ -38,7 +49,7 @@ function render(value: string): string {
     last = at + m[0].length;
   }
   // A trailing newline needs a character after it to take up a line in the mirror.
-  return html + escape(value.slice(last)) + "\u200b";
+  return html + plain(value.slice(last), thumbnails) + "\u200b";
 }
 
 // Paseo's own styles win over an inline caret colour, so the caret rule lives in a stylesheet.
@@ -52,19 +63,15 @@ function setCaret(color: string): void {
   if (caretSheet.textContent !== rule) caretSheet.textContent = rule;
 }
 
-// Read with the flag off: a flagged field's own colour is transparent, and a caret of that colour is invisible.
+// The theme's mirror turns the field's own colour transparent and leaves the real one in --mt-caret.
 function textColor(field: Dom): string {
-  const flagged = field.hasAttribute(FLAG);
-  if (flagged) field.removeAttribute(FLAG);
-  const color = web.getComputedStyle(field).color;
-  if (flagged) field.setAttribute(FLAG, "");
-  return color;
+  const themed = field.hasAttribute("data-mt-inline") ? field.style.getPropertyValue("--mt-caret") : "";
+  return themed || web.getComputedStyle(field).color;
 }
 
 class Overlay {
   private mirror: Dom = null;
-  private lastValue = "";
-  private color = "";
+  private drawn = "";
 
   constructor(private readonly field: Dom) {}
 
@@ -78,8 +85,6 @@ class Overlay {
     if (!this.mirror) {
       this.mirror = web.document.createElement("div");
       this.mirror.className = "wm-mirror";
-      this.color = textColor(field);
-      setCaret(this.color);
       field.setAttribute(FLAG, "");
     }
     const parent = field.offsetParent;
@@ -88,14 +93,19 @@ class Overlay {
     const style = web.getComputedStyle(field);
     const s = this.mirror.style;
     for (const name of COPIED) s.setProperty(name, style.getPropertyValue(name));
-    s.color = this.color;
+    const color = textColor(field);
+    s.color = color;
+    setCaret(color);
     s.top = `${field.offsetTop}px`;
     s.left = `${field.offsetLeft}px`;
     s.width = `${field.offsetWidth}px`;
     s.height = `${field.offsetHeight}px`;
-    if (value !== this.lastValue || !this.mirror.innerHTML) {
-      this.mirror.innerHTML = render(value);
-      this.lastValue = value;
+    const thumbnails = new Set<string>();
+    for (const chip of parent.querySelectorAll(`:scope > ${IMAGE_MIRROR} .mt-chip`)) thumbnails.add(chip.dataset.n);
+    const drawn = `${[...thumbnails]}|${value}`;
+    if (drawn !== this.drawn) {
+      this.mirror.innerHTML = render(value, thumbnails);
+      this.drawn = drawn;
     }
     this.mirror.scrollTop = field.scrollTop;
     this.mirror.scrollLeft = field.scrollLeft;
@@ -105,7 +115,7 @@ class Overlay {
     this.field.removeAttribute?.(FLAG);
     this.mirror?.remove();
     this.mirror = null;
-    this.lastValue = "";
+    this.drawn = "";
   }
 }
 

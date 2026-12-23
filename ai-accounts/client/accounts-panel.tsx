@@ -2,15 +2,12 @@ import type { PluginAgentPanelProps, PluginButtonContentProps, PluginScreenProps
 import { useAgent, useRpc } from "@getpaseo/plugin/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { TextStyle, ViewStyle } from "react-native";
-import { ActivityIndicator, Linking, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import type { ViewStyle } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import {
   accountStateRpc,
-  beginLoginRpc,
-  completeLoginRpc,
   modelCatalogRpc,
   removeAccountRpc,
-  reopenLoginRpc,
   setPreferredAccountRpc,
   setPreferredModelRpc,
   switchAccountRpc,
@@ -22,6 +19,7 @@ import { AccountSheet } from "./account-sheet";
 import { BRAND, ProviderLogo } from "./brand";
 import { AutoSwitchSettings } from "./auto-switch";
 import { ResetsMenu } from "./resets-menu";
+import { SignInDialog, SignInSteps, signInTitle, useSignIn } from "./sign-in";
 import { Button, CLICKABLE, Dropdown, FloatingLayer, Group, MenuItem, MenuSearch, Meter, SectionHead, TABULAR, Tag, useUi } from "./ui";
 
 export { BRAND, ProviderLogo };
@@ -128,11 +126,8 @@ function AgentPopover(props: PluginButtonContentProps & { agentId: string }) {
 
 function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: AccountsViewProps) {
   const getState = useRpc(accountStateRpc);
-  const beginLogin = useRpc(beginLoginRpc);
-  const completeLogin = useRpc(completeLoginRpc);
   const switchAccount = useRpc(switchAccountRpc);
   const removeAccount = useRpc(removeAccountRpc);
-  const reopenLogin = useRpc(reopenLoginRpc);
   const getModelCatalog = useRpc(modelCatalogRpc);
   const setPreferredModel = useRpc(setPreferredModelRpc);
   const setPreferredAccount = useRpc(setPreferredAccountRpc);
@@ -147,10 +142,8 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
   const isTurnActive = agent?.status === "running" || agent?.status === "initializing";
   const popover = variant === "popover";
   const compact = layout.compact || popover;
-  const [login, setLogin] = useState<{ provider: AccountProvider; flowId: string; url: string; browserOpened: boolean } | null>(null);
-  const [callback, setCallback] = useState("");
+  const signIn = useSignIn(`${variant}:${scopeKey}`);
   const [notice, setNotice] = useState<string | null>(null);
-  const [reauthEmail, setReauthEmail] = useState<string | null>(null);
   const [modelQuery, setModelQuery] = useState("");
   const anthropicState = useQuery({
     queryKey: ["ai-accounts", "anthropic", scopeKey],
@@ -182,24 +175,6 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
   const states = { anthropic: anthropicState, openai: openaiState };
   const modelCatalogs = { anthropic: anthropicModels, openai: openaiModels };
   const refresh = (provider: AccountProvider) => queryClient.invalidateQueries({ queryKey: ["ai-accounts", provider, scopeKey] });
-  const startLogin = useMutation({
-    mutationFn: beginLogin,
-    onSuccess: (result, variables) => {
-      setLogin({ provider: variables.provider, ...result });
-      setNotice(result.browserOpened ? `${BRAND[variables.provider].name} login opened in your browser.` : "Could not open your default browser. Try reopening the login.");
-    },
-  });
-  const finishLogin = useMutation({
-    mutationFn: completeLogin,
-    onSuccess: (account) => {
-      const provider = login?.provider;
-      setLogin(null);
-      setCallback("");
-      setNotice(reauthEmail ? `Signed back in as ${account.email}` : `Added ${account.email}`);
-      setReauthEmail(null);
-      if (provider) void refresh(provider);
-    },
-  });
   const switcher = useMutation({
     mutationFn: switchAccount,
     onSuccess: (result, variables) => {
@@ -231,8 +206,8 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
     onSuccess: (_, variables) => void refresh(variables.provider),
   });
   const ui = useUi(theme, compact);
-  const error = anthropicState.error ?? openaiState.error ?? anthropicModels.error ?? openaiModels.error ?? startLogin.error ?? finishLogin.error ?? switcher.error ?? modelSetter.error ?? remover.error ?? releaser.error;
-  const busy = startLogin.isPending || finishLogin.isPending || switcher.isPending || modelSetter.isPending || remover.isPending || releaser.isPending || forceRunning;
+  const error = anthropicState.error ?? openaiState.error ?? anthropicModels.error ?? openaiModels.error ?? switcher.error ?? modelSetter.error ?? remover.error ?? releaser.error;
+  const busy = switcher.isPending || modelSetter.isPending || remover.isPending || releaser.isPending || forceRunning;
   const pendingAccountId = switcher.isPending ? switcher.variables?.accountId : undefined;
 
   const c = theme.colors;
@@ -252,10 +227,7 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
     // A Claude Code process keeps the login it started with, so a pin it never restarted on does nothing yet.
     const needsRestart = isActive && (agent?.provider ?? "").startsWith("claude") && state?.launchedAccountId !== account.id;
     const canSwitch = !allSessions && (!isActive || needsRestart) && !busy && !isTurnActive;
-    const reconnect = () => {
-      setReauthEmail(account.email);
-      startLogin.mutate({ provider });
-    };
+    const reconnect = () => void signIn.start(provider, account.email);
     const sheet = (close: () => void) => (
       <AccountSheet
         theme={theme}
@@ -513,10 +485,7 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
                 title="Add account"
                 accessibilityLabel={`Add ${brand.name} account`}
                 disabled={busy}
-                onPress={() => {
-                  setReauthEmail(null);
-                  startLogin.mutate({ provider });
-                }}
+                onPress={() => void signIn.start(provider, null)}
               />
             </View>
             )}
@@ -525,67 +494,6 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
       })}
 
       {allSessions ? <AutoSwitchSettings theme={theme} dense={compact} /> : null}
-
-      {login ? (
-        <Group theme={theme} dense={compact}>
-          <View key="head" style={[ui.row, { alignItems: "flex-start" }]}>
-            <ProviderLogo provider={login.provider} size={22} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[ui.primary, { fontWeight: "600" }]}>{reauthEmail ? `Sign in again as ${reauthEmail}` : `Finish ${BRAND[login.provider].name} sign-in`}</Text>
-              <Text style={ui.secondary}>
-                {reauthEmail
-                  ? "This replaces the stored tokens. The account and its conversations stay as they are."
-                  : "After approving in Claude, paste the callback URL or code#state value."}
-              </Text>
-              <Text style={ui.secondary}>
-                {login.browserOpened ? "Opened in your Mac's browser. On your phone? Open it here instead." : "Could not open a browser on your Mac. Open it here, or copy the link."}
-              </Text>
-            </View>
-          </View>
-          <View key="routes" style={[ui.row, { gap: 14 }]}>
-            <Button theme={theme} kind="secondary" title="Open here" onPress={() => void Linking.openURL(login.url)} />
-            <Button theme={theme} kind="plain" title="Reopen on Mac" onPress={() => void reopenLogin({ flowId: login.flowId })} />
-          </View>
-          <View key="url" style={ui.row}>
-            <Text selectable numberOfLines={2} style={[ui.secondary, { flex: 1 }]}>
-              {login.url}
-            </Text>
-          </View>
-          <View key="input" style={ui.row}>
-            <TextInput
-              accessibilityLabel={`${BRAND[login.provider].name} authorization result`}
-              autoCapitalize="none"
-              autoCorrect={false}
-              onChangeText={setCallback}
-              placeholder="Paste the authorization callback"
-              placeholderTextColor={c.foregroundMuted}
-              style={[ui.primary, { flex: 1, paddingVertical: 4, outlineStyle: "none" } as unknown as TextStyle]}
-              value={callback}
-            />
-          </View>
-          <View key="actions" style={[ui.row, { justifyContent: "flex-end", gap: 14 }]}>
-            <Button
-              theme={theme}
-              kind="plain"
-              color={c.foregroundMuted}
-              title="Cancel"
-              onPress={() => {
-                setLogin(null);
-                setReauthEmail(null);
-                setCallback("");
-              }}
-            />
-            <Button
-              theme={theme}
-              kind="primary"
-              title={reauthEmail ? "Restore access" : "Save account"}
-              disabled={!callback.trim() || finishLogin.isPending}
-              loading={finishLogin.isPending}
-              onPress={() => finishLogin.mutate({ flowId: login.flowId, callback })}
-            />
-          </View>
-        </Group>
-      ) : null}
 
       {popover ? null : status}
     </>
@@ -598,6 +506,18 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
     maxWidth: popover ? 400 : 720,
     alignSelf: "center" as const,
   };
+  if (popover && signIn.current) {
+    // Takes over the popover: the host dialog cannot open on top of one, its focus trap would fight this one's.
+    return (
+      <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ width: content.width, maxWidth: content.maxWidth, alignSelf: "center", flexShrink: 1 }} contentContainerStyle={{ padding: 18, gap: 20 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Text style={[ui.pageTitle, { flex: 1 }]}>{signInTitle(signIn.current)}</Text>
+          {signIn.current.phase === "done" ? null : <Button theme={theme} kind="plain" color={c.foregroundMuted} title="Cancel" onPress={signIn.close} />}
+        </View>
+        <SignInSteps key={signIn.current.startedAt} theme={theme} controls={signIn} signIn={signIn.current} />
+      </ScrollView>
+    );
+  }
   if (popover) {
     // Paseo bounds the popover's height without scrolling it, so the list scrolls itself; menus float over the visible part.
     const { padding, gap, ...frame } = content;
@@ -614,8 +534,11 @@ function AccountsView({ theme, layout, agent, variant = "panel", onCompleted }: 
     );
   }
   return (
-    <ScrollView contentContainerStyle={content} style={{ flex: 1, backgroundColor: c.surface0 }}>
-      {body}
-    </ScrollView>
+    <>
+      <ScrollView contentContainerStyle={content} style={{ flex: 1, backgroundColor: c.surface0 }}>
+        {body}
+      </ScrollView>
+      <SignInDialog theme={theme} controls={signIn} />
+    </>
   );
 }

@@ -27,24 +27,18 @@ export function isVisible(element: Dom): boolean {
 }
 
 // The chat and composer components take the agent as an `agentId` prop, which React keeps on the
-// fiber of their DOM nodes. The nearest one above an element is the agent it belongs to.
-const agentCache = new WeakMap<object, string | null>();
+// fiber of their DOM nodes. The nearest one above an element is the agent it belongs to. Never
+// cached: React may reuse a node for another conversation.
 export function agentIdOf(element: Dom): string | null {
   if (!element) return null;
-  if (agentCache.has(element)) return agentCache.get(element) ?? null;
   const key = Object.keys(element).find((name) => name.startsWith("__reactFiber$"));
   let fiber = key ? element[key] : null;
-  let found: string | null = null;
   for (let depth = 0; fiber && depth < 200; depth += 1) {
     const agentId = fiber.memoizedProps?.agentId;
-    if (typeof agentId === "string" && agentId) {
-      found = agentId;
-      break;
-    }
+    if (typeof agentId === "string" && agentId) return agentId;
     fiber = fiber.return;
   }
-  if (found) agentCache.set(element, found);
-  return found;
+  return null;
 }
 
 export interface Passage {
@@ -56,20 +50,32 @@ export interface Passage {
   range: Dom;
 }
 
-/** The chat selection, when it lies in one transcript and outside any text field. */
+/**
+ * The chat selection, when it touches a transcript and does not start in a text field. A drag or a
+ * triple click often ends just past the transcript: the selection is then cut to the part inside.
+ */
 export function readPassage(): Passage | null {
   const selection = web.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-  const quote = selection.toString().trim();
-  if (!quote) return null;
   const start = elementOf(selection.anchorNode);
   const end = elementOf(selection.focusNode);
-  if (!start || !end || start.closest(EDITABLE) || end.closest(EDITABLE)) return null;
-  const transcript = start.closest(TRANSCRIPT);
-  if (!transcript || end.closest(TRANSCRIPT) !== transcript) return null;
+  if (!start || !end || start.closest(EDITABLE)) return null;
+  const transcript = start.closest(TRANSCRIPT) ?? end.closest(TRANSCRIPT);
+  if (!transcript) return null;
   const agentId = agentIdOf(transcript);
   if (!agentId) return null;
   const range = selection.getRangeAt(0).cloneRange();
+  const startsInside = transcript.contains(range.startContainer);
+  const endsInside = transcript.contains(range.endContainer);
+  if (!startsInside) range.setStart(transcript, 0);
+  if (!endsInside) range.setEnd(transcript, transcript.childNodes.length);
+  if (!range.toString().trim()) return null;
+  if (!startsInside || !endsInside) {
+    selection.removeAllRanges();
+    selection.addRange(range.cloneRange());
+  }
+  const quote = selection.toString().trim();
+  if (!quote) return null;
   const first = elementOf(range.startContainer);
   const role = first?.closest(USER_MESSAGE) ? "user" : first?.closest(ASSISTANT_MESSAGE) ? "assistant" : null;
   const messageId = first?.closest(MESSAGE_ROW)?.getAttribute("data-message-id") ?? null;

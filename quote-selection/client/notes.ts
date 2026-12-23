@@ -125,6 +125,9 @@ export class Notebook {
    */
   composer: ((agentId: string) => Promise<boolean>) | null = null;
 
+  /** Asks the host for one agent and observes it; false when the host does not have it. */
+  lookup: ((agentId: string) => Promise<boolean>) | null = null;
+
   constructor(private readonly paseo: PluginPaseoApi) {}
 
   subscribe(listener: () => void): () => void {

@@ -74,3 +74,31 @@ export const cleanRpc = defineRpc({
   input: z.object({ stats: z.string() }),
   output: z.object({ agentId: z.string() }),
 });
+
+const breakdownGroup = z.object({
+  id: z.string(),
+  kind: z.enum(["workspace", "closed", "paseo", "outside", "leftover"]),
+  title: z.string(),
+  workspaceId: z.string().optional(),
+  value: z.number(),
+  note: z.string().optional(),
+  items: z.array(z.object({ label: z.string(), count: z.number(), value: z.number() })),
+});
+export type BreakdownGroup = z.infer<typeof breakdownGroup>;
+
+/** Values are percent of the machine for CPU, bytes for RAM and disk. */
+const breakdown = z.object({
+  groups: z.array(breakdownGroup),
+  /** Disk is measured in the background: poll until this is false. */
+  scanning: z.boolean(),
+  done: z.number(),
+  total: z.number(),
+});
+export type Breakdown = z.infer<typeof breakdown>;
+
+/** Who uses a metric, workspace by workspace. */
+export const breakdownRpc = defineRpc({
+  name: "system.breakdown",
+  input: z.object({ metric: metricKey, refresh: z.boolean() }),
+  output: breakdown,
+});

@@ -15,6 +15,7 @@ import {
   type Session,
   type Stats,
 } from "../shared/contracts";
+import { BreakdownView } from "./breakdown";
 
 type Theme = PluginScreenProps["theme"];
 
@@ -148,10 +149,11 @@ function SessionPicker({ theme, sessions, selectedId, onPick }: { theme: Theme; 
   );
 }
 
-export function HealthPopover({ theme, host, close, openScreen }: PluginPopoverProps) {
+export function HealthPopover({ theme, host, layout, close, openScreen }: PluginPopoverProps) {
   const stats = useStats();
   const settings = useSettings(preferences);
   const [picking, setPicking] = useState(false);
+  const [breakdown, setBreakdown] = useState<MetricKey | null>(null);
   const sessions = useSessions();
   const clean = useRpc(cleanRpc);
 
@@ -175,6 +177,8 @@ export function HealthPopover({ theme, host, close, openScreen }: PluginPopoverP
 
   const canClean = Boolean(target) && !mutation.isPending;
 
+  if (breakdown) return <BreakdownView theme={theme} compact={layout.compact} metric={breakdown} onBack={() => setBreakdown(null)} openScreen={openScreen} />;
+
   return (
     <View style={{ padding: 16, gap: 14, minWidth: 280, maxWidth: 340 }}>
       <Text style={{ color: theme.colors.foreground, fontSize: 15, fontWeight: "600" }}>System health · {host.label}</Text>
@@ -183,16 +187,24 @@ export function HealthPopover({ theme, host, close, openScreen }: PluginPopoverP
           const m = stats.data[key];
           return (
             <View key={key} style={{ gap: 6 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>
-                  {label} <Text style={{ color: HUE[levelFor(m.percent)], fontWeight: "600" }}>{m.percent}%</Text>
-                </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{m.detail}</Text>
-                  <RefreshButton theme={theme} metric={key} label={label} />
-                </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${label} ${m.percent}%, show usage by workspace`}
+                  hitSlop={4}
+                  onPress={() => setBreakdown(key)}
+                  style={{ flex: 1, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}
+                >
+                  <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>
+                    {label} <Text style={{ color: HUE[levelFor(m.percent)], fontWeight: "600" }}>{m.percent}%</Text>
+                  </Text>
+                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{m.detail} ›</Text>
+                </Pressable>
+                <RefreshButton theme={theme} metric={key} label={label} />
               </View>
-              <Bar theme={theme} percent={m.percent} />
+              <Pressable accessible={false} onPress={() => setBreakdown(key)}>
+                <Bar theme={theme} percent={m.percent} />
+              </Pressable>
             </View>
           );
         })

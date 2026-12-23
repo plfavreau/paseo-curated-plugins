@@ -56,6 +56,18 @@ function notebookFor(agentId: string | null): Notebook | null {
   return null;
 }
 
+/** Asks every host for an agent the agent list did not give, such as an archived one. */
+async function findNotebook(agentId: string): Promise<Notebook | null> {
+  const known = notebookFor(agentId);
+  if (known) return known;
+  return new Promise((resolve) => {
+    const lookups = [...runtime.notebooks].map(async (notebook) => {
+      if (await notebook.lookup?.(agentId)) resolve(notebook);
+    });
+    void Promise.allSettled(lookups).then(() => resolve(null));
+  });
+}
+
 export function installWeb(notebook: Notebook): () => void {
   if (Platform.OS !== "web") return () => {};
   runtime.notebooks.add(notebook);
@@ -292,11 +304,26 @@ function mount(): () => void {
     if (elementOf(event.target)?.closest("[data-quote-selection]")) return;
     web.setTimeout(() => {
       if (ui.cardOpen()) return;
-      pending = readPassage();
-      if (pending && notebookFor(pending.agentId)) ui.showToolbar(pending.range.getBoundingClientRect());
-      else ui.hideToolbar();
+      const passage = readPassage();
+      pending = passage;
+      if (!passage) return ui.hideToolbar();
+      if (notebookFor(passage.agentId)) return placeToolbar();
+      ui.hideToolbar();
+      void findNotebook(passage.agentId).then((notebook) => {
+        if (!notebook) console.warn("[quote-selection] no connected host knows agent", passage.agentId);
+        else if (pending === passage && !ui.cardOpen()) placeToolbar();
+      });
     }, 0);
   };
+  /** Shows the toolbar by the selected passage, or hides it while the passage is scrolled away. */
+  function placeToolbar() {
+    if (!pending || !notebookFor(pending.agentId)) return;
+    const rect = pending.range.getBoundingClientRect();
+    const view = pending.transcript.getBoundingClientRect();
+    const visible = rect.height > 0 && rect.bottom > view.top && rect.top < view.bottom;
+    if (visible) ui.showToolbar(rect, view);
+    else ui.hideToolbar();
+  }
   const onSelectionChange = () => {
     if (web.getSelection()?.isCollapsed) {
       pending = null;
@@ -305,7 +332,10 @@ function mount(): () => void {
   };
   const onKeyDown = (event: Dom) => {
     if (ui.toolbarOpen() && !ui.cardOpen()) {
-      if (event.key === "Escape") return ui.hideToolbar();
+      if (event.key === "Escape") {
+        pending = null;
+        return ui.hideToolbar();
+      }
       const modified = event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
       if (!modified && event.key?.toLowerCase() === "q" && !elementOf(event.target)?.closest(EDITABLE)) {
         event.preventDefault();
@@ -422,8 +452,9 @@ function mount(): () => void {
     return !!input && !!notebook && sendWithNotes(input, agentId, notebook);
   };
 
+  // A chat that is streaming scrolls by itself, so the toolbar follows its passage.
   const onScroll = () => {
-    ui.hideToolbar();
+    if (!ui.cardOpen()) placeToolbar();
     scheduleRedraw();
   };
   const observer = new web.MutationObserver((records: Dom[]) => {

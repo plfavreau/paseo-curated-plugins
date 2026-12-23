@@ -233,13 +233,18 @@ export function createUi(handlers: { comment(): void; copy(): void }) {
   };
 
   return {
-    showToolbar(rect: Dom) {
+    /** Puts the toolbar by `rect`, inside `view`: a long passage can start and end off screen. */
+    showToolbar(rect: Dom, view: Dom) {
       toolbar.setAttribute("data-open", "");
       const width = toolbar.offsetWidth;
       const left = Math.min(Math.max(8, rect.right - width), web.innerWidth - width - 8);
-      const above = rect.top - toolbar.offsetHeight - 6;
+      const height = toolbar.offsetHeight;
+      const first = Math.max(8, view.top + 6);
+      const last = Math.min(web.innerHeight, view.bottom) - height - 8;
+      const above = rect.top - height - 6;
+      const top = above >= first ? above : rect.bottom + 6;
       toolbar.style.left = `${left}px`;
-      toolbar.style.top = `${above > 8 ? above : rect.bottom + 6}px`;
+      toolbar.style.top = `${Math.max(first, Math.min(top, last))}px`;
     },
     hideToolbar() {
       toolbar.removeAttribute("data-open");

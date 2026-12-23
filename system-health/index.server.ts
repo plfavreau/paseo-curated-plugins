@@ -1,6 +1,10 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { homedir } from "node:os";
+import { groupProcesses, type WorkspaceDir } from "./server/attribute.ts";
+import { createDiskScanner } from "./server/disk.ts";
+import { processesByCpu, processesByMemory } from "./server/processes.ts";
 import { readMetric, readStats } from "./server/stats";
-import { cleanRpc, DEFAULT_PROMPT, metricRpc, preferences, sessionsRpc, statsRpc, type Session } from "./shared/contracts";
+import { breakdownRpc, cleanRpc, DEFAULT_PROMPT, metricRpc, preferences, sessionsRpc, statsRpc, type Session } from "./shared/contracts";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -15,8 +19,7 @@ function groupFor(status: string, pinnedAt: string | null | undefined): Group {
   return "Done";
 }
 
-/** Workspaces as the sidebar lists them: pinned first, then by status, newest status change first. */
-async function listSessions(paseo: PaseoApi): Promise<Session[]> {
+async function listWorkspaces(paseo: PaseoApi) {
   const entries = [];
   let cursor: string | undefined;
   for (let page = 0; page < 20; page += 1) {
@@ -25,7 +28,12 @@ async function listSessions(paseo: PaseoApi): Promise<Session[]> {
     if (!result.pageInfo.hasMore || !result.pageInfo.nextCursor) break;
     cursor = result.pageInfo.nextCursor;
   }
-  const rows = entries
+  return entries;
+}
+
+/** Workspaces as the sidebar lists them: pinned first, then by status, newest status change first. */
+async function listSessions(paseo: PaseoApi): Promise<Session[]> {
+  const rows = (await listWorkspaces(paseo))
     .filter((w) => !w.background && !w.internal && !w.archivingAt)
     .map((w) => ({
       id: w.id,
@@ -68,12 +76,43 @@ async function latestAgent(paseo: PaseoApi, workspaceId: string): Promise<string
   throw new Error("That session has no agent anymore (all archived). Pick another one.");
 }
 
+async function workspaceDirs(paseo: PaseoApi): Promise<WorkspaceDir[]> {
+  return (await listWorkspaces(paseo)).map((w) => ({ id: w.id, title: w.title || w.name, dir: w.workspaceDirectory }));
+}
+
+async function workspacesOfAgents(paseo: PaseoApi, agentIds: Set<string>): Promise<Map<string, string>> {
+  const found = await Promise.all([...agentIds].map(async (id) => {
+    const result = await paseo.agents.ref(id).refresh().catch(() => null);
+    return result?.agent.workspaceId ? [[id, result.agent.workspaceId] as const] : [];
+  }));
+  return new Map(found.flat());
+}
+
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(preferences);
 
   server.handle(statsRpc, () => readStats());
 
   server.handle(metricRpc, ({ metric }) => readMetric(metric));
+
+  const disk = createDiskScanner();
+
+  server.handle(breakdownRpc, async ({ metric, refresh }, { paseo }) => {
+    const workspaces = await workspaceDirs(paseo);
+    if (metric === "disk") {
+      const { groups, scanning, done, total } = disk.read(workspaces, refresh);
+      return { groups, scanning, done, total };
+    }
+    const procs = await (metric === "cpu" ? processesByCpu() : processesByMemory());
+    const unknownAgents = new Set(procs.flatMap((p) => (p.agentId && !p.workspaceId ? [p.agentId] : [])));
+    const groups = groupProcesses(procs, {
+      workspaces,
+      agentWorkspaces: await workspacesOfAgents(paseo, unknownAgents),
+      daemonPid: process.ppid,
+      home: homedir(),
+    });
+    return { groups, scanning: false, done: 0, total: 0 };
+  });
 
   server.handle(sessionsRpc, async (_input, { paseo }) => ({ sessions: await listSessions(paseo) }));
 
@@ -89,5 +128,5 @@ export default function contribute(server: PluginServerContext) {
     return { agentId };
   });
 
-  return () => {};
+  return () => disk.stop();
 }

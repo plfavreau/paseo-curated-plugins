@@ -50,9 +50,9 @@ Cmd+click a workspace in the sidebar to mention it where you type, instead of co
 ## Around it
 
 ### [`system-health`](./system-health)
-CPU, RAM and disk pills in the sidebar, with a button that sends a cleanup prompt to a session you pick.
+CPU, RAM and disk pills in the sidebar. Click a metric to see which workspace uses it, and which processes or folders inside it. A button sends a cleanup prompt to a session you pick.
 
-<img src="docs/screenshots/system-health.png" width="320" alt="system-health">
+<img src="docs/screenshots/system-health.png" width="320" alt="system-health"> <img src="docs/screenshots/system-health-breakdown.png" width="320" alt="RAM by workspace">
 
 ### [`ai-accounts`](./ai-accounts)
 Several Claude subscriptions, with usage per account and conversations spread across them. Setup and OpenAI handoff: [ai-accounts/README.md](./ai-accounts/README.md).

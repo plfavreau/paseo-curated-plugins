@@ -83,13 +83,7 @@ export const accountStateRpc = defineRpc({
 export const beginLoginRpc = defineRpc({
   name: "ai-accounts.login.begin",
   input: z.object({ provider: providerSchema }),
-  output: z.object({ flowId: z.string(), url: z.string().url(), browserOpened: z.boolean() }),
-});
-
-export const reopenLoginRpc = defineRpc({
-  name: "ai-accounts.login.reopen",
-  input: z.object({ flowId: z.string() }),
-  output: z.object({ browserOpened: z.boolean() }),
+  output: z.object({ flowId: z.string(), url: z.string().url() }),
 });
 
 export const completeLoginRpc = defineRpc({

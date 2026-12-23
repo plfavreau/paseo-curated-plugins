@@ -5,7 +5,6 @@ import {
   getAccountState,
   getModelCatalog,
   removeAccount,
-  reopenLogin,
   setPreferred,
   setModelPreference,
   switchAccount,
@@ -34,7 +33,6 @@ import {
   redeemClaudeResetRpc,
   redeemResetRpc,
   removeAccountRpc,
-  reopenLoginRpc,
   sessionsRpc,
   setPreferredAccountRpc,
   setPreferredModelRpc,
@@ -47,7 +45,6 @@ export default function contribute(server: PluginServerContext) {
   server.handle(accountStateRpc, getAccountState);
   server.handle(beginLoginRpc, beginLogin);
   server.handle(completeLoginRpc, completeLogin);
-  server.handle(reopenLoginRpc, reopenLogin);
   server.handle(switchAccountRpc, switchAccount);
   server.handle(removeAccountRpc, removeAccount);
   server.handle(setPreferredAccountRpc, setPreferred);

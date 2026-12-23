@@ -11,7 +11,6 @@ import {
   completeLoginRpc,
   modelCatalogRpc,
   removeAccountRpc,
-  reopenLoginRpc,
   setPreferredAccountRpc,
   setPreferredModelRpc,
   switchAccountRpc,
@@ -104,7 +103,7 @@ export async function availableProviderModels(provider: AccountProvider): Promis
 }
 const pendingLogins = new Map<
   string,
-  { provider: AccountProvider; verifier: string; state: string; url: string; redirectUri: string; createdAt: number }
+  { provider: AccountProvider; verifier: string; state: string; redirectUri: string; createdAt: number }
 >();
 
 export function createDaemonClient(): DaemonClient {
@@ -328,35 +327,16 @@ export async function beginLogin({ provider }: RpcInput<typeof beginLoginRpc>) {
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("state", state);
   url.searchParams.set("code", "true");
-  const loginUrl = url.toString();
-  pendingLogins.set(flowId, { provider, verifier, state, url: loginUrl, redirectUri, createdAt: Date.now() });
-  return { flowId, url: loginUrl, browserOpened: await openDefaultBrowser(loginUrl) };
-}
-
-async function openDefaultBrowser(url: string): Promise<boolean> {
-  const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "rundll32" : "xdg-open";
-  const args = process.platform === "win32" ? ["url.dll,FileProtocolHandler", url] : [url];
-  try {
-    await execFileAsync(command, args, { cwd: STABLE_CWD, timeout: 10_000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function reopenLogin({ flowId }: RpcInput<typeof reopenLoginRpc>) {
-  const pending = pendingLogins.get(flowId);
-  if (!pending || Date.now() - pending.createdAt > 10 * 60_000) throw new Error("Login expired. Start again.");
-  return { browserOpened: await openDefaultBrowser(pending.url) };
+  pendingLogins.set(flowId, { provider, verifier, state, redirectUri, createdAt: Date.now() });
+  return { flowId, url: url.toString() };
 }
 
 export async function completeLogin({ flowId, callback }: RpcInput<typeof completeLoginRpc>) {
   const pending = pendingLogins.get(flowId);
-  pendingLogins.delete(flowId);
-  if (!pending || Date.now() - pending.createdAt > 10 * 60_000) throw new Error("Login expired. Start again.");
+  if (!pending || Date.now() - pending.createdAt > 10 * 60_000) throw new Error("This sign-in expired.");
   const parsed = parseCallback(callback);
-  if (parsed.state && parsed.state !== pending.state) throw new Error("Login state did not match");
-  if (pending.provider === "anthropic" && !parsed.state) throw new Error("Claude login requires the code#state value");
+  if (parsed.state && parsed.state !== pending.state) throw new Error("This code is from another sign-in. Open the page again and copy the new code.");
+  if (pending.provider === "anthropic" && !parsed.state) throw new Error("This code is incomplete. Copy the whole code, including the part after #.");
   requireManagedProvider(pending.provider);
   const response = await fetch("https://platform.claude.com/v1/oauth/token", {
     method: "POST",
@@ -370,7 +350,7 @@ export async function completeLogin({ flowId, callback }: RpcInput<typeof comple
       code_verifier: pending.verifier,
     }),
   });
-  if (!response.ok) throw new Error(`${providerName(pending.provider)} login failed (${response.status})`);
+  if (!response.ok) throw new Error(`${providerName(pending.provider)} refused this code (${response.status}). Open the page again and copy the new code.`);
   const body = (await response.json()) as {
     access_token: string;
     refresh_token: string;
@@ -383,6 +363,8 @@ export async function completeLogin({ flowId, callback }: RpcInput<typeof comple
     expires: Date.now() + body.expires_in * 1000,
     email: body.account?.email ?? body.account?.email_address,
   });
+  // Only now: a wrong paste must leave the login open for another try.
+  pendingLogins.delete(flowId);
   syncOpenCodePluginsInBackground();
   return { accountId: account.id, email: account.email };
 }

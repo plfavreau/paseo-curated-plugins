@@ -70,9 +70,12 @@ export function Button({
   loading,
   accessibilityLabel,
   color,
+  large,
 }: {
   theme: Theme;
   kind?: ButtonKind;
+  /** Full-width and finger-sized, for dialogs. */
+  large?: boolean;
   title: string;
   onPress(): void;
   disabled?: boolean;
@@ -94,12 +97,13 @@ export function Button({
       style={({ pressed }) => [
         { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 8, backgroundColor: background },
         filled ? { paddingVertical: 6, paddingHorizontal: 12 } : { paddingVertical: 4, paddingHorizontal: 2 },
+        large ? { minHeight: 46, justifyContent: "center", borderRadius: 10 } : null,
         CLICKABLE,
         disabled ? { opacity: 0.4 } : pressed ? { opacity: 0.7 } : null,
       ]}
     >
       {loading ? <ActivityIndicator color={foreground} size="small" /> : null}
-      <Text style={{ color: foreground, fontSize: 13, fontWeight: kind === "primary" ? "600" : "500", letterSpacing: -0.1 }}>{title}</Text>
+      <Text style={{ color: foreground, fontSize: large ? 15 : 13, fontWeight: kind === "primary" ? "600" : "500", letterSpacing: -0.1 }}>{title}</Text>
     </Pressable>
   );
 }

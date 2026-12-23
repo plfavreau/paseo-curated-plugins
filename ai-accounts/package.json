@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test scripts/native-account-state.test.mjs && bun test scripts/balance-placement.test.mjs && bun test scripts/limit-failover.test.mjs && bun test scripts/refresh-storm.test.mjs && bun test scripts/oauth-isolation.test.mjs && bun test scripts/signed-out-failover.test.mjs",
+    "test": "bun test scripts/native-account-state.test.mjs && bun test scripts/balance-placement.test.mjs && bun test scripts/limit-failover.test.mjs && bun test scripts/refresh-storm.test.mjs && bun test scripts/oauth-isolation.test.mjs && bun test scripts/signed-out-failover.test.mjs && bun test scripts/login-code.test.mjs",
     "test:native": "bun scripts/verify-native-adapter.mjs"
   },
   "devDependencies": {
@@ -16,10 +16,10 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "jsonc-parser": "3.3.1",
     "@ex-machina/opencode-anthropic-auth": "1.8.6",
-    "@getpaseo/client": "0.12.0",
-    "@getpaseo/plugin": "0.12.0",
+    "@getpaseo/client": "0.13.1",
+    "@getpaseo/plugin": "0.13.1",
+    "jsonc-parser": "3.3.1",
     "zod": "^4.4.3"
   },
   "files": [

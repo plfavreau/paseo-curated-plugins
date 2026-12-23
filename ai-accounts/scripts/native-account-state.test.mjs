@@ -195,6 +195,19 @@ test("all old OpenAI mutation and credential entry points refuse before side eff
   assert.deepEqual(calls, []);
 });
 
+test("a wrong paste keeps the sign-in open until a good code arrives", async () => {
+  const { flowId, url } = await accounts.beginLogin({ provider: "anthropic" });
+  const state = new URL(url).searchParams.get("state");
+  await assert.rejects(accounts.completeLogin({ flowId, callback: "code#other-state" }), /another sign-in/);
+  await assert.rejects(accounts.completeLogin({ flowId, callback: "code-only" }), /incomplete/);
+  assert.deepEqual(calls, []);
+  globalThis.fetch = async () => new Response("", { status: 400 });
+  await assert.rejects(accounts.completeLogin({ flowId, callback: `stale#${state}` }), /refused this code/);
+  globalThis.fetch = async () => Response.json({ access_token: "synthetic", refresh_token: "synthetic-refresh", expires_in: 3600, account: { email_address: "new@example.invalid", email: "new@example.invalid" } });
+  assert.equal((await accounts.completeLogin({ flowId, callback: `good#${state}` })).email, "new@example.invalid");
+  await assert.rejects(accounts.completeLogin({ flowId, callback: `good#${state}` }), /expired/);
+});
+
 test("health, sessions and Balance exclude legacy OpenAI despite persisted old settings", async () => {
   agents = [{ id: "agent", provider: "opencode", model: "openai/gpt-5", status: "idle" }];
   const before = await readFile(storePath, "utf8");

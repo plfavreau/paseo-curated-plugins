@@ -42,6 +42,8 @@ Query output (psql, Supabase, sqlite, MySQL…) shows as a table: tap a row to r
 ### [`quote-selection`](./quote-selection)
 Select text in a message and press Q to comment on it, like reviewing a doc: numbered badges in the chat, an "N annotations" pill with Clear all and Send now, and comments sent with your next message.
 
+<img src="docs/screenshots/quote-selection.png" width="440" alt="quote-selection">
+
 ### [`workspace-mention`](./workspace-mention)
 Cmd+click a workspace in the sidebar to mention it where you type, instead of copying its name. The mention carries the exact workspace and host ids for the agent, and shows as a soft pill in the composer and in the chat; a pill opens its workspace. The attachment menu can also search workspaces.
 
@@ -70,8 +72,12 @@ Antigravity CLI quota (weekly and five-hour limits, per model group) in Paseo's 
 ### [`pin-notes`](./pin-notes)
 Pin notes and links to a conversation, shown as pills above the composer.
 
+<img src="docs/screenshots/pin-notes.png" width="440" alt="pin-notes">
+
 ### [`listeners`](./listeners)
 Every schedule, heartbeat and watch waiting to wake an agent, in one popover per workspace, with pause and stop. Gives agents a Gmail listener (a sender, the inbox or any search) that queues matching mail into their conversation, using one Pub/Sub connection per account. Other kinds plug in as small executables. Setup: [listeners/OVERVIEW.md](./listeners/OVERVIEW.md).
+
+<img src="docs/screenshots/listeners.png" width="440" alt="listeners">
 
 ## License
 

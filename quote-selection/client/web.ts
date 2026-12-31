@@ -123,7 +123,7 @@ function attachedImages(root: Dom): number {
 }
 
 /**
- * Attaches images the way pasting them does, through the composer's own paste handler. The
+ * Attaches images the way pasting them does, through the composer's own paste handler. A
  * theme plugin may also listen to composer pastes, to write "[Image #N]" where the caret is;
  * the plugin writes those itself, in each comment, so the paste is hidden from it: it only
  * handles events whose target is a textarea.

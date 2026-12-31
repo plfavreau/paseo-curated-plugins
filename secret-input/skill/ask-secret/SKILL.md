@@ -1,6 +1,6 @@
 ---
 name: ask-secret
-description: MANDATORY whenever you need a secret from the user - API key, token, password, webhook secret, private key, service account JSON. Shows a hidden field directly in this conversation (Paseo); the user types the value, you only get its name and use it by name. Use it instead of asking the user to SSH in, edit a file with nano, export a variable or paste the value in chat. Triggers on "I need an API key", "missing token", "401 invalid key", "add your key to .env", "rotate the key", "here is my key", "give me the password".
+description: MANDATORY whenever you need a secret from the user - API key, token, password, webhook secret, private key, service account JSON. Shows a hidden field directly in this conversation; the user types the value, you only get its name and use it by name. Use it instead of asking the user to SSH in, edit a file with nano, export a variable or paste the value in chat. Triggers on "I need an API key", "missing token", "401 invalid key", "add your key to .env", "rotate the key", "here is my key", "give me the password".
 ---
 
 # ask-secret: ask for a secret in the conversation

@@ -47,6 +47,9 @@ Cmd+click a workspace in the sidebar to mention it where you type, instead of co
 
 <img src="docs/screenshots/workspace-mention.png" width="680" alt="workspace-mention">
 
+### [`secret-input`](./secret-input)
+An agent that needs an API key or a password asks in the conversation: a hidden field, an eye to check it, Send. The agent only gets the name, and uses it with the `ask-secret` command. Needs `python3`. Setup: [secret-input/OVERVIEW.md](./secret-input/OVERVIEW.md).
+
 ## Around it
 
 ### [`system-health`](./system-health)

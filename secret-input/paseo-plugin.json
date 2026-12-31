@@ -1,0 +1,8 @@
+{
+  "id": "secret-input",
+  "name": "Secret input",
+  "description": "Agents ask for an API key or a password in the conversation; you type it in a hidden field and they only get its name",
+  "requirements": {
+    "paseo": ">=0.21.0"
+  }
+}
